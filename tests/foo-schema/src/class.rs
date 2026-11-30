@@ -1,6 +1,8 @@
 use oo_bindgen::model::*;
 
 pub fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
+    let destruction_flag = define_destruction_flag(lib)?;
+
     // Declare the class
     let test_class = lib.declare_class("test_class")?;
 
@@ -32,6 +34,16 @@ pub fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
         .doc("Increment value")?
         .build()?;
 
+    let observe_destruction = lib
+        .define_method("observe_destruction", test_class.clone())?
+        .param(
+            "flag",
+            destruction_flag,
+            "Flag to set when this instance is destroyed",
+        )?
+        .doc("Set {param:flag} when this instance is destroyed, so a test can observe when that happens")?
+        .build()?;
+
     let construction_counter = lib
         .define_function("construction_counter")?
         .returns(Primitive::U32, "Number of calls to the constructor")?
@@ -45,10 +57,44 @@ pub fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
         .destructor(destructor)?
         .method(get_value)?
         .method(increment_value)?
+        .method(observe_destruction)?
         .static_method(construction_counter)?
         .custom_destroy("shutdown")?
         .doc("A test class")?
         .build()?;
 
     Ok(())
+}
+
+/// A flag that a test owns, set when the instance it observes is destroyed
+fn define_destruction_flag(lib: &mut LibraryBuilder) -> BackTraced<ClassDeclarationHandle> {
+    let destruction_flag = lib.declare_class("destruction_flag")?;
+
+    let constructor = lib
+        .define_constructor(destruction_flag.clone())?
+        .doc("Create a flag that isn't set")?
+        .build()?;
+
+    let destructor = lib.define_destructor(
+        destruction_flag.clone(),
+        "Destroy a {class:destruction_flag}",
+    )?;
+
+    let is_set = lib
+        .define_method("is_set", destruction_flag.clone())?
+        .returns(
+            Primitive::Bool,
+            "True once the instance this flag observes was destroyed",
+        )?
+        .doc("Check whether the observed instance was destroyed")?
+        .build()?;
+
+    lib.define_class(&destruction_flag)?
+        .constructor(constructor)?
+        .destructor(destructor)?
+        .method(is_set)?
+        .doc("Observes the destruction of another instance, independently of that instance")?
+        .build()?;
+
+    Ok(destruction_flag)
 }

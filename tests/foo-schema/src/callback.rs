@@ -78,6 +78,11 @@ pub fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
         .doc("Invoke the on_name_several_names callback")?
         .build()?;
 
+    let stop = lib
+        .define_method("stop", callback_source.clone())?
+        .doc("Release the callback, so later calls invoke none")?
+        .build()?;
+
     // Define the class
     lib.define_class(&callback_source)?
         .constructor(constructor)?
@@ -87,6 +92,7 @@ pub fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
         .method(set_duration)?
         .method(invoke_on_names)?
         .method(invoke_on_several_names)?
+        .method(stop)?
         .disposable_destroy()?
         .doc("Class that demonstrate the usage of an async interface")?
         .build()?;

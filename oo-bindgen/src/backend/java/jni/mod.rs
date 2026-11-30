@@ -50,8 +50,6 @@ pub fn generate_jni(path: &Path, lib: &Library, config: &JniBindgenConfig) -> Fo
     let package = config.java_package(&lib.settings.name);
     let mut bindings = Bindings::new();
 
-    binding::write_bind_macro(&mut f)?;
-
     module("java", &mut f, |f| java::generate(f, &mut bindings))?;
     module("enums", &mut f, |f| {
         enums::generate(f, lib, &package, &mut bindings)

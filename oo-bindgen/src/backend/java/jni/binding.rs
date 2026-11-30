@@ -152,8 +152,9 @@ impl Bindings {
             .push(format!("crate::{module}::{}API", binding.rust));
 
         f.newline()?;
-        f.writeln(&format!("bind!({} => \"{}\",", binding.rust, binding.java))?;
+        f.writeln("jni::bind_java_type! {")?;
         indented(f, |f| {
+            f.writeln(&format!("pub(crate) {} => \"{}\",", binding.rust, binding.java))?;
             binding.types.write(f)?;
             if !binding.instance_of.is_empty() {
                 f.writeln(&format!(
@@ -177,7 +178,7 @@ impl Bindings {
             }
             Ok(())
         })?;
-        f.writeln(");")
+        f.writeln("}")
     }
 
     /// write `JNI_OnLoad`, which looks up every binding with the class loader of `native_functions`
@@ -198,41 +199,13 @@ impl Bindings {
 
         f.newline()?;
         f.writeln("/// look up the class, methods and fields of every binding")?;
-        f.writeln("fn prime(_env: &mut jni::Env) -> jni::errors::Result<()> {")?;
+        f.writeln("fn prime(_env: &mut jni::Env, _context: &jni::refs::LoaderContext) -> jni::errors::Result<()> {")?;
         indented(f, |f| {
-            f.writeln("let _context = jni::refs::LoaderContext::None;")?;
             for api in &self.apis {
-                f.writeln(&format!("{api}::get(_env, &_context)?;"))?;
+                f.writeln(&format!("{api}::get(_env, _context)?;"))?;
             }
             f.writeln("Ok(())")
         })?;
         f.writeln("}")
     }
-}
-
-/// write the macro that binds a Java type, loading its class with the library's class loader
-pub(crate) fn write_bind_macro(f: &mut dyn Printer) -> FormattingResult<()> {
-    f.writeln(
-        "/// bind a Java type, loading its class with the class loader captured in `JNI_OnLoad`",
-    )?;
-    f.writeln("macro_rules! bind {")?;
-    indented(f, |f| {
-        f.writeln("($rust:tt => $java:tt $(, $($rest:tt)*)?) => {")?;
-        indented(f, |f| {
-            f.writeln("jni::bind_java_type! {")?;
-            indented(f, |f| {
-                f.writeln("rust_type = pub(crate) $rust,")?;
-                f.writeln("java_type = $java,")?;
-                f.writeln("hooks = {")?;
-                indented(f, |f| {
-                    f.writeln("load_class = |env, _context, initialize| crate::util::load_class::<$rust>(env, initialize),")
-                })?;
-                f.writeln("},")?;
-                f.writeln("$($($rest)*)?")
-            })?;
-            f.writeln("}")
-        })?;
-        f.writeln("};")
-    })?;
-    f.writeln("}")
 }

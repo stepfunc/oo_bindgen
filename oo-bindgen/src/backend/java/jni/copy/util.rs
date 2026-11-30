@@ -1,25 +1,22 @@
 use std::ffi::c_void;
 use std::io::Write;
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::sync::OnceLock;
 
 use jni::errors::{Error, Result};
-use jni::objects::{Global, JClass, JClassLoader, JObject, JString};
+use jni::objects::{Global, JClass, JObject, JString};
 use jni::refs::{LoaderContext, Reference};
 use jni::strings::{JNIStr, JNIString};
 use jni::{Env, JavaVM};
 
-/// class loader of the library's `NativeFunctions` class, captured when the library is loaded
-static LOADER: OnceLock<Global<JClassLoader<'static>>> = OnceLock::new();
-
 /// Implementation of `JNI_OnLoad`
 ///
-/// Captures the class loader of `native_functions` and looks up every bound class, method and
-/// field with it, so that later lookups never depend on the class loader of the calling thread.
+/// Looks up every bound class, method and field with the class loader of `native_functions`.
+/// Each binding caches what it looks up, so later calls never depend on the class loader of the
+/// calling thread.
 pub(crate) fn on_load(
     vm: *mut jni::sys::JavaVM,
     native_functions: &JNIStr,
-    prime: fn(&mut Env) -> Result<()>,
+    prime: fn(&mut Env, &LoaderContext) -> Result<()>,
 ) -> jni::sys::jint {
     let outcome = catch_unwind(AssertUnwindSafe(|| -> Result<()> {
         if vm.is_null() {
@@ -28,8 +25,14 @@ pub(crate) fn on_load(
         // safety: the JVM passes a valid pointer
         let vm = unsafe { JavaVM::from_raw(vm) };
         vm.attach_current_thread(|env| {
-            capture_loader(env, native_functions)?;
-            prime(env)
+            let class = env.find_class(native_functions)?;
+            let loader = class.get_class_loader(env)?;
+            let context = if loader.is_null() {
+                LoaderContext::None
+            } else {
+                LoaderContext::Loader(&loader)
+            };
+            prime(env, &context)
         })
     }));
 
@@ -58,26 +61,6 @@ fn throw_link_error(message: &str) {
     if !matches!(thrown, Ok(Err(Error::JavaException))) {
         // the JVM still fails the load because JNI_OnLoad returns an error
         report(format_args!("{message}"));
-    }
-}
-
-fn capture_loader(env: &mut Env, native_functions: &JNIStr) -> Result<()> {
-    let class = env.find_class(native_functions)?;
-    let loader = class.get_class_loader(env)?;
-    if !loader.is_null() {
-        let _ = LOADER.set(env.new_global_ref(&loader)?);
-    }
-    Ok(())
-}
-
-/// Load the class of a binding with the class loader captured in `JNI_OnLoad`
-pub(crate) fn load_class<'local, T: Reference>(
-    env: &mut Env<'local>,
-    initialize: bool,
-) -> Result<JClass<'local>> {
-    match LOADER.get() {
-        Some(loader) => LoaderContext::Loader(loader).load_class_for_type::<T>(env, initialize),
-        None => LoaderContext::None.load_class_for_type::<T>(env, initialize),
     }
 }
 

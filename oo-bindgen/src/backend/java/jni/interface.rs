@@ -17,7 +17,7 @@ pub(crate) fn generate(
     for interface in lib.untyped_interfaces() {
         let interface_name = interface.name.camel_case();
 
-        let mut binding = Binding::library(&interface.name, package);
+        let mut binding = Binding::library("interfaces", &interface.name, package);
         for callback in &interface.callbacks {
             binding.method(
                 callback.name.as_ref(),
@@ -30,7 +30,7 @@ pub(crate) fn generate(
                 callback.return_type.get_value().map(|x| x.sig_type()),
             );
         }
-        bindings.write(f, "interfaces", binding)?;
+        bindings.write(f, binding)?;
 
         let rust_struct_name = format!("{}::ffi::{}", config.ffi_name, interface_name);
         f.newline()?;

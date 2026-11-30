@@ -1,7 +1,7 @@
 use crate::backend::*;
 use crate::model::*;
 
-use crate::backend::java::jni::binding::Bindings;
+use crate::backend::java::jni::binding::{Binding, Bindings};
 use crate::backend::java::jni::conversion::*;
 
 use std::path::Path;
@@ -12,7 +12,6 @@ mod conversion;
 mod enums;
 mod exceptions;
 mod interface;
-mod java;
 mod structs;
 
 /// Configuration for JNI (Rust) generation
@@ -41,6 +40,14 @@ where
     Ok(())
 }
 
+/// write source code that doesn't depend on the schema
+fn copy(f: &mut dyn Printer, source: &str) -> FormattingResult<()> {
+    for line in source.lines() {
+        f.writeln(line)?;
+    }
+    Ok(())
+}
+
 /// Generate all of the JNI (Rust) source code that glues the Java and FFI together
 ///
 /// This function is typically called from a build.rs script in a target that builds
@@ -50,7 +57,7 @@ pub fn generate_jni(path: &Path, lib: &Library, config: &JniBindgenConfig) -> Fo
     let package = config.java_package(&lib.settings.name);
     let mut bindings = Bindings::new();
 
-    module("java", &mut f, |f| java::generate(f, &mut bindings))?;
+    module("java", &mut f, |f| copy(f, include_str!("copy/java.rs")))?;
     module("enums", &mut f, |f| {
         enums::generate(f, lib, &package, &mut bindings)
     })?;
@@ -67,7 +74,7 @@ pub fn generate_jni(path: &Path, lib: &Library, config: &JniBindgenConfig) -> Fo
         exceptions::generate(f, lib, &package, &mut bindings)
     })?;
     module("functions", &mut f, |f| {
-        write_functions(f, lib, config, &package)
+        write_functions(f, lib, config, &package, &mut bindings)
     })?;
     module("collections", &mut f, |f| {
         for col in lib.collections() {
@@ -81,12 +88,7 @@ pub fn generate_jni(path: &Path, lib: &Library, config: &JniBindgenConfig) -> Fo
         }
         Ok(())
     })?;
-    module("util", &mut f, |f| {
-        for line in include_str!("copy/util.rs").lines() {
-            f.writeln(line)?;
-        }
-        Ok(())
-    })?;
+    module("util", &mut f, |f| copy(f, include_str!("copy/util.rs")))?;
 
     bindings.write_on_load(
         &mut f,
@@ -227,64 +229,37 @@ fn write_functions(
     lib: &Library,
     config: &JniBindgenConfig,
     package: &str,
+    bindings: &mut Bindings,
 ) -> FormattingResult<()> {
-    fn skip(c: FunctionCategory) -> bool {
-        match c {
-            FunctionCategory::Native => false,
-            // these all get used internally to the JNI and
-            // don't need external wrappers accessed from Java
-            FunctionCategory::CollectionCreate => true,
-            FunctionCategory::CollectionDestroy => true,
-            FunctionCategory::CollectionAdd => true,
-            FunctionCategory::IteratorNext => true,
-        }
-    }
+    // jni-rs #846: the ABI check of a native method calls `AtomicBool::fetch_update`, which is
+    // deprecated, and an `allow` on the macro call doesn't reach it
+    f.writeln("#![allow(deprecated)]")?;
 
-    for handle in lib.functions().filter(|f| !skip(f.category)) {
-        write_native_method(f, package, handle)?;
+    let mut binding = Binding::new(
+        "functions",
+        "NativeFunctions".to_string(),
+        format!("{package}.NativeFunctions"),
+        package,
+    );
+    for handle in lib.native_functions() {
+        binding.static_native_method(
+            &handle.name,
+            handle
+                .arguments
+                .iter()
+                .map(|param| param.arg_type.sig_type())
+                .collect(),
+            handle.return_type.get_value().map(|x| x.sig_type()),
+            &format!(
+                "Java_{}_NativeFunctions_{}",
+                jni_mangle(package),
+                jni_mangle(&handle.name)
+            ),
+            &format!("crate::functions::{}", handle.name),
+        );
         write_function(f, lib, config, handle)?;
     }
-    Ok(())
-}
-
-/// export the function that implements a method of the library's `NativeFunctions` class
-fn write_native_method(
-    f: &mut dyn Printer,
-    package: &str,
-    handle: &Handle<Function<Validated>>,
-) -> FormattingResult<()> {
-    let mut types = TypeMap::new(package);
-    let params = handle
-        .arguments
-        .iter()
-        // positional, so that names can't collide with the macro's own identifiers
-        .map(|param| types.add(&param.arg_type.sig_type()))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let returns = match handle.return_type.get_value() {
-        None => "void".to_string(),
-        Some(x) => types.add(&x.sig_type()),
-    };
-
-    f.newline()?;
-    f.writeln("// the ABI check that `native_method!` emits calls `AtomicBool::fetch_update`")?;
-    f.writeln("#[allow(deprecated)]")?;
-    f.writeln("const _: jni::NativeMethod = jni::native_method! {")?;
-    indented(f, |f| {
-        f.writeln(&format!("java_type = \"{package}.NativeFunctions\","))?;
-        types.write(f)?;
-        f.writeln(&format!(
-            "static fn {}({params}) -> {returns},",
-            handle.name
-        ))?;
-        f.writeln(&format!("name = \"{}\",", handle.name))?;
-        f.writeln(&format!(
-            "export = \"Java_{}_NativeFunctions_{}\",",
-            jni_mangle(package),
-            jni_mangle(&handle.name),
-        ))
-    })?;
-    f.writeln("};")
+    bindings.write(f, binding)
 }
 
 /// the implementation of a native method, which calls the native library

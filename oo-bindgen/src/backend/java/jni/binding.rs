@@ -4,12 +4,14 @@ use crate::model::Name;
 
 /// A Java type bound with `bind_java_type!`
 pub(crate) struct Binding<'a> {
+    module: &'static str,
     rust: String,
     java: String,
     types: TypeMap<'a>,
     instance_of: Vec<String>,
     constructors: Vec<String>,
     methods: Vec<String>,
+    native_methods: Vec<String>,
     fields: Vec<String>,
 }
 
@@ -22,23 +24,27 @@ pub(crate) enum Access {
 }
 
 impl<'a> Binding<'a> {
-    /// bind a Java class; `package` resolves the classes of library types it uses
-    pub(crate) fn new(rust: &str, java: &str, package: &'a str) -> Self {
+    /// bind a Java class in `module` of the generated code; `package` resolves the classes of
+    /// library types it uses
+    pub(crate) fn new(module: &'static str, rust: String, java: String, package: &'a str) -> Self {
         Self {
-            rust: rust.to_string(),
-            java: java.to_string(),
-            types: TypeMap::new(package),
+            types: TypeMap::new(package, format!("crate::{module}::{rust}")),
+            module,
+            rust,
+            java,
             instance_of: Vec::new(),
             constructors: Vec::new(),
             methods: Vec::new(),
+            native_methods: Vec::new(),
             fields: Vec::new(),
         }
     }
 
     /// bind a type defined by the library
-    pub(crate) fn library(name: &Name, package: &'a str) -> Self {
+    pub(crate) fn library(module: &'static str, name: &Name, package: &'a str) -> Self {
         let rust = name.camel_case();
-        Self::new(&rust, &format!("{package}.{rust}"), package)
+        let java = format!("{package}.{rust}");
+        Self::new(module, rust, java, package)
     }
 
     /// declare that instances of the class are instances of another type
@@ -59,34 +65,32 @@ impl<'a> Binding<'a> {
         params: Vec<SigType>,
         returns: Option<SigType>,
     ) {
-        self.method_or_static("", rust, java, params, returns)
-    }
-
-    pub(crate) fn static_method(
-        &mut self,
-        rust: &str,
-        java: &str,
-        params: Vec<SigType>,
-        returns: Option<SigType>,
-    ) {
-        self.method_or_static("static ", rust, java, params, returns)
-    }
-
-    fn method_or_static(
-        &mut self,
-        qualifier: &str,
-        rust: &str,
-        java: &str,
-        params: Vec<SigType>,
-        returns: Option<SigType>,
-    ) {
         let params = self.params(params);
         let returns = match returns {
             None => "void".to_string(),
             Some(x) => self.types.add(&x),
         };
         self.methods.push(format!(
-            "{qualifier}fn {rust} {{ sig = ({params}) -> {returns}, name = \"{java}\" }},"
+            "fn {rust} {{ sig = ({params}) -> {returns}, name = \"{java}\" }},"
+        ));
+    }
+
+    /// bind a static native method to the Rust function at `path`, exported as `symbol`
+    pub(crate) fn static_native_method(
+        &mut self,
+        name: &str,
+        params: Vec<SigType>,
+        returns: Option<SigType>,
+        symbol: &str,
+        path: &str,
+    ) {
+        let params = self.params(params);
+        let returns = match returns {
+            None => "void".to_string(),
+            Some(x) => self.types.add(&x),
+        };
+        self.native_methods.push(format!(
+            "static fn {name} {{ sig = ({params}) -> {returns}, name = \"{name}\", export = \"{symbol}\", fn = {path} }},"
         ));
     }
 
@@ -137,15 +141,9 @@ impl Bindings {
         Self { apis: Vec::new() }
     }
 
-    /// write the binding in `module` of the generated code
-    pub(crate) fn write(
-        &mut self,
-        f: &mut dyn Printer,
-        module: &str,
-        binding: Binding,
-    ) -> FormattingResult<()> {
+    pub(crate) fn write(&mut self, f: &mut dyn Printer, binding: Binding) -> FormattingResult<()> {
         self.apis
-            .push(format!("crate::{module}::{}API", binding.rust));
+            .push(format!("crate::{}::{}API", binding.module, binding.rust));
 
         f.newline()?;
         f.writeln("jni::bind_java_type! {")?;
@@ -164,6 +162,7 @@ impl Bindings {
             for (block, items) in [
                 ("constructors", &binding.constructors),
                 ("methods", &binding.methods),
+                ("native_methods", &binding.native_methods),
                 ("fields", &binding.fields),
             ] {
                 if !items.is_empty() {
@@ -200,6 +199,7 @@ impl Bindings {
         f.writeln("/// look up the class, methods and fields of every binding")?;
         f.writeln("fn prime(_env: &mut jni::Env, _context: &jni::refs::LoaderContext) -> jni::errors::Result<()> {")?;
         indented(f, |f| {
+            f.writeln("crate::java::prime(_env, _context)?;")?;
             for api in &self.apis {
                 f.writeln(&format!("{api}::get(_env, _context)?;"))?;
             }

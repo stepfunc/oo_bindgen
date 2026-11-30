@@ -12,7 +12,7 @@ pub(crate) fn generate(
     for enumeration in lib.enums() {
         let enum_name = enumeration.name.camel_case();
 
-        let mut binding = Binding::library(&enumeration.name, package);
+        let mut binding = Binding::library("enums", &enumeration.name, package);
         binding.field("value", "value", SigType::Primitive("jint"), Access::Get);
         for variant in &enumeration.variants {
             binding.static_field(
@@ -21,7 +21,7 @@ pub(crate) fn generate(
                 enumeration.sig_type(),
             );
         }
-        bindings.write(f, "enums", binding)?;
+        bindings.write(f, binding)?;
 
         f.newline()?;
         f.writeln(&format!("impl {enum_name}<'_> {{"))?;

@@ -46,7 +46,7 @@ fn write_binding<T>(
 where
     T: StructFieldType + JniSigType,
 {
-    let mut binding = Binding::library(structure.name(), package);
+    let mut binding = Binding::library("structs", structure.name(), package);
     for field in structure.fields() {
         binding.field(
             field.name.as_ref(),
@@ -55,7 +55,7 @@ where
             access,
         );
     }
-    bindings.write(f, "structs", binding)
+    bindings.write(f, binding)
 }
 
 fn write_conversion_to_rust<T>(

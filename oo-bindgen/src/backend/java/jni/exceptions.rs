@@ -12,10 +12,10 @@ pub(crate) fn generate(
     for error in lib.error_types() {
         let exception_name = error.exception_name.camel_case();
 
-        let mut binding = Binding::library(&error.exception_name, package);
+        let mut binding = Binding::library("exceptions", &error.exception_name, package);
         binding.instance_of(SigType::Builtin("JThrowable"));
         binding.constructor("new", vec![error.inner.sig_type()]);
-        bindings.write(f, "exceptions", binding)?;
+        bindings.write(f, binding)?;
 
         f.newline()?;
         f.writeln(&format!("impl {exception_name}<'_> {{"))?;

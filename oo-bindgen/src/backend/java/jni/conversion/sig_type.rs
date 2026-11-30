@@ -61,13 +61,16 @@ impl SigType {
 /// The `type_map` of a binding: each Rust type it uses mapped to its Java class
 pub(crate) struct TypeMap<'a> {
     package: &'a str,
+    /// path of the bound type, which the macro maps itself
+    own: String,
     entries: BTreeMap<String, String>,
 }
 
 impl<'a> TypeMap<'a> {
-    pub(crate) fn new(package: &'a str) -> Self {
+    pub(crate) fn new(package: &'a str, own: String) -> Self {
         Self {
             package,
+            own,
             entries: BTreeMap::new(),
         }
     }
@@ -75,6 +78,13 @@ impl<'a> TypeMap<'a> {
     /// record that the binding uses the type, returning the type's Rust path
     pub(crate) fn add(&mut self, sig: &SigType) -> String {
         let rust = sig.rust();
+        if rust == self.own {
+            // the macro maps the bound type by its bare name
+            return match rust.rsplit_once("::") {
+                Some((_, name)) => name.to_string(),
+                None => rust,
+            };
+        }
         if let Some(java) = sig.mapping(self.package) {
             self.entries.insert(rust.clone(), java);
         }

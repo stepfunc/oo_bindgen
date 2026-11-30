@@ -16,10 +16,10 @@ pub(crate) fn generate(
         let ffi_type = format!("*mut {}::{class_name}", config.ffi_name);
 
         // a Java class holds its native instance in a `long` field named `self`
-        let mut binding = Binding::library(class.name(), package);
+        let mut binding = Binding::library("classes", class.name(), package);
         binding.constructor("new", vec![SigType::Primitive("jlong")]);
         binding.field("pointer", "self", SigType::Primitive("jlong"), Access::Get);
-        bindings.write(f, "classes", binding)?;
+        bindings.write(f, binding)?;
 
         f.newline()?;
         f.writeln(&format!("impl {class_name}<'_> {{"))?;

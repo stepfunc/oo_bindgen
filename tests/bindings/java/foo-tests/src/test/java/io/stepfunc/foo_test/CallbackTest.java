@@ -49,31 +49,30 @@ public class CallbackTest {
 
     @Test
     public void InterfaceAndOneTimeCallbackTest() {
-        try(CallbackSource cbSource = new CallbackSource()) {
-            CallbackImpl cb = new CallbackImpl();
-            cbSource.setInterface(cb);
+        CallbackSource cbSource = new CallbackSource();
+        CallbackImpl cb = new CallbackImpl();
+        cbSource.setInterface(cb);
 
-            assertThat(cb.lastValue).isEqualTo(uint(0));
-            assertThat(cbSource.setValue(uint(76))).isEqualTo(uint(76));
-            assertThat(cb.lastValue).isEqualTo(uint(76));
+        assertThat(cb.lastValue).isEqualTo(uint(0));
+        assertThat(cbSource.setValue(uint(76))).isEqualTo(uint(76));
+        assertThat(cb.lastValue).isEqualTo(uint(76));
 
-            assertThat(cb.lastDuration).isNull();
-            assertThat(cbSource.setDuration(Duration.ofSeconds(76))).isEqualTo(Duration.ofSeconds(76));
-            assertThat(cb.lastDuration).isEqualTo(Duration.ofSeconds(76));
+        assertThat(cb.lastDuration).isNull();
+        assertThat(cbSource.setDuration(Duration.ofSeconds(76))).isEqualTo(Duration.ofSeconds(76));
+        assertThat(cb.lastDuration).isEqualTo(Duration.ofSeconds(76));
 
-            assertThat(cb.name).isNull();
-            cbSource.invokeOnNames(new Names("John", "Smith"));
-            assertThat(cb.name.firstName).isEqualTo("John");
-            assertThat(cb.name.lastName).isEqualTo("Smith");
+        assertThat(cb.name).isNull();
+        cbSource.invokeOnNames(new Names("John", "Smith"));
+        assertThat(cb.name.firstName).isEqualTo("John");
+        assertThat(cb.name.lastName).isEqualTo("Smith");
 
-            assertThat(cb.names.isEmpty()).isTrue();
-            cbSource.invokeOnSeveralNames();
-            assertThat(cb.names.size()).isEqualTo(2);
-            assertThat(cb.names.get(0).firstName).isEqualTo("jane");
-            assertThat(cb.names.get(0).lastName).isEqualTo("doe");
-            assertThat(cb.names.get(1).firstName).isEqualTo("jake");
-            assertThat(cb.names.get(1).lastName).isEqualTo("sully");
-        }
+        assertThat(cb.names.isEmpty()).isTrue();
+        cbSource.invokeOnSeveralNames();
+        assertThat(cb.names.size()).isEqualTo(2);
+        assertThat(cb.names.get(0).firstName).isEqualTo("jane");
+        assertThat(cb.names.get(0).lastName).isEqualTo("doe");
+        assertThat(cb.names.get(1).firstName).isEqualTo("jake");
+        assertThat(cb.names.get(1).lastName).isEqualTo("sully");
     }
 
     static class CallbackFinalizerCounterImpl implements CallbackInterface {

@@ -37,9 +37,8 @@ public class NullTest {
     @Test
     public void NullString() {
         assertThatNullPointerException().isThrownBy(() -> {
-            try(StringClass test = new StringClass()) {
-                test.echo(null);
-            }
+            StringClass test = new StringClass();
+            test.echo(null);
         }).withMessage("value cannot be null");
     }
 
@@ -60,9 +59,8 @@ public class NullTest {
     @Test
     public void NullInterface() {
         assertThatNullPointerException().isThrownBy(() -> {
-            try(CallbackSource source = new CallbackSource()) {
-                source.setInterface(null);
-            }
+            CallbackSource source = new CallbackSource();
+            source.setInterface(null);
         }).withMessage("cb cannot be null");
     }
 

@@ -16,18 +16,16 @@ public class StringTest {
 
     @Test
     public void EnglishTest() {
-        try(StringClass stringclass = new StringClass()) {
-            assertThat(stringclass.echo(ENGLISH_SENTENCE_1)).isEqualTo(ENGLISH_SENTENCE_1);
-            assertThat(stringclass.echo(ENGLISH_SENTENCE_2)).isEqualTo(ENGLISH_SENTENCE_2);
-        }
+        StringClass stringclass = new StringClass();
+        assertThat(stringclass.echo(ENGLISH_SENTENCE_1)).isEqualTo(ENGLISH_SENTENCE_1);
+        assertThat(stringclass.echo(ENGLISH_SENTENCE_2)).isEqualTo(ENGLISH_SENTENCE_2);
     }
 
     @Test
     public void FrenchTest() {
-        try(StringClass stringclass = new StringClass()) {
-            assertThat(stringclass.echo(FRENCH_SENTENCE_1)).isEqualTo(FRENCH_SENTENCE_1);
-            assertThat(stringclass.echo(FRENCH_SENTENCE_2)).isEqualTo(FRENCH_SENTENCE_2);
-        }
+        StringClass stringclass = new StringClass();
+        assertThat(stringclass.echo(FRENCH_SENTENCE_1)).isEqualTo(FRENCH_SENTENCE_1);
+        assertThat(stringclass.echo(FRENCH_SENTENCE_2)).isEqualTo(FRENCH_SENTENCE_2);
     }
 
     @Test

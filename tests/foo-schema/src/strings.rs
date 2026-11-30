@@ -32,7 +32,6 @@ pub fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
         .destructor(destructor)?
         .method(echo)?
         .static_method(string_length)?
-        .disposable_destroy()?
         .doc("StringClass")?
         .build()?;
 

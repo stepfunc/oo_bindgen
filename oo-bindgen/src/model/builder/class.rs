@@ -9,7 +9,6 @@ pub struct ClassBuilder<'a> {
     static_methods: Vec<StaticMethod<Unvalidated>>,
     async_methods: Vec<FutureMethod<Unvalidated>>,
     doc: Option<Doc<Unvalidated>>,
-    destruction_mode: DestructionMode,
 }
 
 impl<'a> ClassBuilder<'a> {
@@ -23,7 +22,6 @@ impl<'a> ClassBuilder<'a> {
             static_methods: Vec::new(),
             async_methods: Vec::new(),
             doc: None,
-            destruction_mode: DestructionMode::Automatic,
         }
     }
 
@@ -106,30 +104,6 @@ impl<'a> ClassBuilder<'a> {
         Ok(self)
     }
 
-    pub fn custom_destroy<T: IntoName>(mut self, name: T) -> BindResult<Self> {
-        if self.destructor.is_none() {
-            return Err(BindingErrorVariant::NoDestructorForManualDestruction {
-                handle: self.declaration,
-            }
-            .into());
-        }
-
-        self.destruction_mode = DestructionMode::Custom(name.into_name()?);
-        Ok(self)
-    }
-
-    pub fn disposable_destroy(mut self) -> BindResult<Self> {
-        if self.destructor.is_none() {
-            return Err(BindingErrorVariant::NoDestructorForManualDestruction {
-                handle: self.declaration,
-            }
-            .into());
-        }
-
-        self.destruction_mode = DestructionMode::Dispose;
-        Ok(self)
-    }
-
     pub fn build(self) -> BindResult<ClassHandle> {
         let doc = match self.doc {
             Some(doc) => doc,
@@ -149,7 +123,6 @@ impl<'a> ClassBuilder<'a> {
             static_methods: self.static_methods,
             future_methods: self.async_methods,
             doc,
-            destruction_mode: self.destruction_mode,
             settings: self.lib.clone_settings(),
         });
 

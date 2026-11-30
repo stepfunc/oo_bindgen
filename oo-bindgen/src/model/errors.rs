@@ -78,8 +78,6 @@ pub(crate) enum BindingErrorVariant {
         class: ClassDeclarationHandle,
         method_name: Name,
     },
-    #[error("No destructor defined for class '{}', but asking for manual/disposable destruction", handle.name)]
-    NoDestructorForManualDestruction { handle: ClassDeclarationHandle },
     // ----------------- constant definition errors -------------------
     #[error(
         "ConstantSet '{}' already contains constant name  '{}'",

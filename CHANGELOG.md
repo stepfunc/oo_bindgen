@@ -1,3 +1,6 @@
+### 0.9.0 ###
+* :bell: Remove `custom_destroy` and `disposable_destroy`. C# and Java classes no longer have a public method that frees them: the garbage collector frees every class with a destructor. A library that needs an explicit stop defines an ordinary method for it.
+
 ### 0.8.8 ###
 * :star: Modernize lints and CI workflows. See [#129](https://github.com/stepfunc/oo_bindgen/pull/129).
 * :star: Add RID for aarch64-pc-windows-msvc in .NET backend

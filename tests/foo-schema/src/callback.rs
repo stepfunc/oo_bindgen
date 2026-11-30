@@ -87,7 +87,6 @@ pub fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
         .method(set_duration)?
         .method(invoke_on_names)?
         .method(invoke_on_several_names)?
-        .disposable_destroy()?
         .doc("Class that demonstrate the usage of an async interface")?
         .build()?;
 

@@ -76,16 +76,10 @@ fn reference_print(f: &mut dyn Printer, reference: &Validated) -> FormattingResu
             ))?;
         }
         Validated::ClassDestructor(class, _) => {
-            let method_name = if let DestructionMode::Custom(name) = &class.destruction_mode {
-                name.camel_case()
-            } else {
-                "Dispose".to_string()
-            };
-
+            // the garbage collector frees instances; there is no method to link
             f.write(&format!(
-                "<see cref=\"{}.{}()\" />",
+                "automatic cleanup of <see cref=\"{}\" />",
                 class.name().camel_case(),
-                method_name,
             ))?;
         }
         Validated::Struct(st) => {

@@ -207,7 +207,11 @@ pub(crate) fn call_native_function(
         // class argument stays alive until the copy is done
         for param in method.arguments.iter() {
             if matches!(&param.arg_type, FunctionArgument::ClassRef(x) if has_native_handle(x)) {
-                f.writeln(&format!("GC.KeepAlive(_{});", param.name.mixed_case()))?;
+                // qualified, so a schema type named `g_c` can't shadow it
+                f.writeln(&format!(
+                    "global::System.GC.KeepAlive(_{});",
+                    param.name.mixed_case()
+                ))?;
             }
         }
 
@@ -252,8 +256,8 @@ pub(crate) fn call_dotnet_function(
     method: &CallbackFunction<Validated>,
     return_destination: &str,
 ) -> FormattingResult<()> {
-    // Adopt owned class pointers before any other conversion, so their handles free them if a
-    // later conversion throws
+    // Adopt owned class arguments before converting the others, so their handles free them if a
+    // later conversion throws. Class pointers inside struct or iterator arguments aren't covered
     let (classes, others): (Vec<_>, Vec<_>) = method
         .arguments
         .iter()

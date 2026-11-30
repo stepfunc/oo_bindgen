@@ -160,7 +160,7 @@ fn generate_constructor(
 /// The handle P/Invoke marshals for this class. The marshaller holds a reference to it for the
 /// length of each call, and the runtime releases it once, after any ordinary finalizer, by calling
 /// the destructor. A class without one, such as a pointer borrowed for the length of a callback,
-/// releases nothing.
+/// doesn't own its pointer, so it registers no finalizer at all.
 fn generate_native_handle(
     f: &mut dyn Printer,
     destructor: Option<&ClassDestructor<Validated>>,
@@ -170,11 +170,16 @@ fn generate_native_handle(
     f.writeln(
         "internal sealed class OoBindgenHandle : global::System.Runtime.InteropServices.SafeHandle",
     )?;
+    let owns_handle = destructor.is_some();
     blocked(f, |f| {
         // the marshaller creates the handle for a returned pointer through this constructor
-        f.writeln("public OoBindgenHandle() : base(global::System.IntPtr.Zero, true) {}")?;
+        f.writeln(&format!(
+            "public OoBindgenHandle() : base(global::System.IntPtr.Zero, {owns_handle}) {{}}"
+        ))?;
         f.newline()?;
-        f.writeln("internal OoBindgenHandle(IntPtr self) : base(IntPtr.Zero, true)")?;
+        f.writeln(&format!(
+            "internal OoBindgenHandle(IntPtr self) : base(IntPtr.Zero, {owns_handle})"
+        ))?;
         blocked(f, |f| f.writeln("SetHandle(self);"))?;
         f.newline()?;
         f.writeln("public override bool IsInvalid => handle == IntPtr.Zero;")?;

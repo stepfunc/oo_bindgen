@@ -1,4 +1,5 @@
 use std::ffi::c_void;
+use std::io::Write;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::OnceLock;
 
@@ -56,7 +57,7 @@ fn throw_link_error(message: &str) {
     }));
     if !matches!(thrown, Ok(Err(Error::JavaException))) {
         // the JVM still fails the load because JNI_OnLoad returns an error
-        eprintln!("{message}");
+        report(format_args!("{message}"));
     }
 }
 
@@ -137,11 +138,11 @@ pub(crate) unsafe fn drop_context<T: Reference>(ctx: *mut c_void) {
     }));
     match outcome {
         Ok(Ok(())) => {}
-        Ok(Err(err)) => eprintln!("unable to release a Java interface: {err}"),
-        Err(payload) => eprintln!(
+        Ok(Err(err)) => report(format_args!("unable to release a Java interface: {err}")),
+        Err(payload) => report(format_args!(
             "panic while releasing a Java interface: {}",
             panic_message(payload)
-        ),
+        )),
     }
 }
 
@@ -149,35 +150,62 @@ pub(crate) unsafe fn drop_context<T: Reference>(ctx: *mut c_void) {
 ///
 /// Failures never unwind into native code. They are reported on stderr instead of through the
 /// library's logging, since the failing callback could be the logger: a Java exception with its
-/// stack trace, any other error or panic with the name of the callback.
+/// stack trace, any other error or panic with the name of the callback. A Java exception left
+/// pending by the callback selects the fallback even if the call returned a value.
 pub(crate) fn call_java<T>(
     callback: &str,
     fallback: T,
     call: impl FnOnce(&mut Env) -> Result<T>,
 ) -> T {
-    let outcome = catch_unwind(AssertUnwindSafe(|| -> Result<T> {
+    let outcome = catch_unwind(AssertUnwindSafe(|| -> Result<Option<T>> {
         JavaVM::singleton()?.attach_current_thread(|env| {
-            let result = call(env);
-            if env.exception_check() {
-                // prints the exception and its stack trace to System.err
-                env.exception_describe();
-                env.exception_clear();
-            }
-            result
+            let result = catch_unwind(AssertUnwindSafe(|| call(env)));
+            let threw = describe_exception(env);
+            Ok(match result {
+                Err(payload) => {
+                    report_panic(callback, payload);
+                    None
+                }
+                // already described
+                _ if threw => None,
+                Ok(Ok(value)) => Some(value),
+                Ok(Err(err)) => {
+                    report(format_args!("Java callback {callback} failed: {err}"));
+                    None
+                }
+            })
         })
     }));
 
     match outcome {
-        Ok(Ok(value)) => return value,
-        // already described
-        Ok(Err(Error::JavaException)) => {}
-        Ok(Err(err)) => eprintln!("Java callback {callback} failed: {err}"),
-        Err(payload) => eprintln!(
-            "panic in Java callback {callback}: {}",
-            panic_message(payload)
-        ),
+        Ok(Ok(Some(value))) => return value,
+        Ok(Ok(None)) => {}
+        Ok(Err(err)) => report(format_args!("Java callback {callback} failed: {err}")),
+        Err(payload) => report_panic(callback, payload),
     }
     fallback
+}
+
+/// print a pending Java exception and its stack trace to `System.err` and clear it
+fn describe_exception(env: &Env) -> bool {
+    let pending = env.exception_check();
+    if pending {
+        env.exception_describe();
+        env.exception_clear();
+    }
+    pending
+}
+
+fn report_panic(callback: &str, payload: Box<dyn std::any::Any + Send>) {
+    report(format_args!(
+        "panic in Java callback {callback}: {}",
+        panic_message(payload)
+    ));
+}
+
+/// write a diagnostic to stderr, ignoring failures since there's nowhere else to report them
+fn report(message: std::fmt::Arguments) {
+    let _ = writeln!(std::io::stderr(), "{message}");
 }
 
 fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {

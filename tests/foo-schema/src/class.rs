@@ -13,15 +13,14 @@ pub fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
         // owned by native code, so a probe can run it after the call that received it returns
         .build_async()?;
 
-    // u8 rather than bool: the JNI generator can't convert an iterator of bool
-    let probe_iterator = lib.define_iterator("destruction_probe", Primitive::U8)?;
+    let probe_iterator = lib.define_iterator("destruction_probe", Primitive::Bool)?;
     let probe_result = lib.declare_function_return_struct("probe_result")?;
     let probe_result = lib
         .define_function_return_struct(probe_result)?
         .add(
             "destroyed",
             probe_iterator,
-            "One value, read while the result is converted: 1 if the instance was destroyed by then, 0 if not",
+            "One value, read while the result is converted: true if the instance was destroyed by then",
         )?
         .doc("Result whose conversion calls back into native code")?
         .end_fields()?

@@ -23,6 +23,14 @@ public class ClassTest {
         assertThat(flag.isSet()).isTrue();
     }
 
+    // reads an iterator of bool, which the JNI glue once couldn't convert
+    @Test
+    public void ReceiverIsNotDestroyedDuringConversion() {
+        TestClass testclass = new TestClass(uint(0));
+        testclass.observeDestruction(new DestructionFlag());
+        assertThat(testclass.destroyedDuringConversion(System::gc).destroyed).containsExactly(false);
+    }
+
     private static void useAndDrop(DestructionFlag flag) {
         TestClass testclass = new TestClass(uint(41));
         testclass.observeDestruction(flag);

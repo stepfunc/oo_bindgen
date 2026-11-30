@@ -16,14 +16,14 @@ namespace foo.Tests
             Assert.Equal(46u, result);
             tc.Update(43);
             tc.Execute(x => 2 * x);
+            // the thread handles messages in order, so this completes after the two above
+            Assert.Equal(86u, await tc.Add(0));
 
-            // shutdown the thread explicitly instead of waiting for GC
-            tc.Shutdown();
-            // this allows us to safely check the listener values
-            Assert.Equal(3, values.Count);
+            Assert.Equal(4, values.Count);
             Assert.Equal(46u, values[0]);
             Assert.Equal(43u, values[1]);
             Assert.Equal(86u, values[2]);
+            Assert.Equal(86u, values[3]);
         }
 
         [Fact]
@@ -41,10 +41,6 @@ namespace foo.Tests
             catch (BrokenMathException ex)
             {
                 Assert.Equal(MathIsBroken.MathIsBroke, ex.error);
-            }
-            finally
-            {
-                tc.Shutdown();
             }
 
             Assert.Empty(values);
@@ -65,10 +61,6 @@ namespace foo.Tests
             catch (BrokenMathException ex)
             {
                 Assert.Equal(MathIsBroken.Dropped, ex.error);
-            }
-            finally
-            {
-                tc.Shutdown();
             }
 
             Assert.Empty(values);

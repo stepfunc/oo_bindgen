@@ -20,9 +20,6 @@ pub(crate) fn generate(
         })?;
 
         f.writeln(&format!("public sealed class {classname}"))?;
-        if matches!(class.destruction_mode, DestructionMode::Dispose) {
-            f.write(": IDisposable")?;
-        }
 
         blocked(f, |f| {
             f.writeln("internal readonly IntPtr self;")?;
@@ -54,7 +51,7 @@ pub(crate) fn generate(
             }
 
             if let Some(destructor) = &class.destructor {
-                generate_destructor(f, &classname, destructor, &class.destruction_mode)?;
+                generate_destructor(f, &classname, destructor)?;
                 f.newline()?;
             }
 
@@ -163,27 +160,7 @@ fn generate_destructor(
     f: &mut dyn Printer,
     classname: &str,
     destructor: &ClassDestructor<Validated>,
-    destruction_mode: &DestructionMode,
 ) -> FormattingResult<()> {
-    if destruction_mode.is_manual_destruction() {
-        // Public Dispose method
-        documentation(f, |f| xmldoc_print(f, &destructor.function.doc))?;
-
-        let method_name = if let DestructionMode::Custom(name) = destruction_mode {
-            name.camel_case()
-        } else {
-            "Dispose".to_string()
-        };
-
-        f.writeln(&format!("public void {method_name}()"))?;
-        blocked(f, |f| {
-            f.writeln("Dispose(true);")?;
-            f.writeln("GC.SuppressFinalize(this);")
-        })?;
-
-        f.newline()?;
-    }
-
     // Finalizer
     documentation(f, |f| {
         f.writeln("<summary>")?;

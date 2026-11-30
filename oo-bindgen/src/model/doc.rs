@@ -26,7 +26,8 @@
 //! - `{class:MyClass.foo()}`: references the method `foo()` of `MyClass`. Can be a static, non-static, or async method.
 //!   No need to put parameters.
 //! - `{class:MyClass.[constructor]}`: references `MyClass`'s constructor.
-//! - `{class:MyClass.[destructor]}`: references `MyClass`'s destructor (the `Dispose()` method in C#, the `close()` method in Java).
+//! - `{class:MyClass.[destructor]}`: references `MyClass`'s destructor. C and C++ link it; C# and Java free
+//!   instances through the garbage collector and render it as prose about that cleanup.
 //! - `{struct:MyStruct}`: references the structure `MyStruct`.
 //! - `{struct:MyStruct.foo}`: references the `foo` element inside `MyStruct`.
 //! - `{struct:MyStruct.foo()}`: references the `foo()` method of `MyStruct`. Can be a static or non-static method. No need to put parameters.

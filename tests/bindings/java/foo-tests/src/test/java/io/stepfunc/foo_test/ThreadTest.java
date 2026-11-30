@@ -21,21 +21,18 @@ class ThreadTest {
     void testAsynchronousCallbacks() throws Exception {
         List<UInteger> values = new ArrayList<>();
         ThreadClass tc = new ThreadClass(uint(42), v -> values.add(v));
-        try {
-            UInteger result = tc.add(uint(4)).toCompletableFuture().get();
-            assertThat(result).isEqualTo(uint(46));
-            tc.update(uint(43));
-            tc.execute(value -> uint(2*value.intValue()));
-        }
-        finally {
-            // explicitly shutdown the thread so that we can test post conditions
-            tc.shutdown();
-        }
+        UInteger result = tc.add(uint(4)).toCompletableFuture().get();
+        assertThat(result).isEqualTo(uint(46));
+        tc.update(uint(43));
+        tc.execute(value -> uint(2*value.intValue()));
+        // the thread handles messages in order, so this completes after the two above
+        assertThat(tc.add(uint(0)).toCompletableFuture().get()).isEqualTo(uint(86));
 
-        assertThat(values.size()).isEqualTo(3);
+        assertThat(values.size()).isEqualTo(4);
         assertThat(values.get(0)).isEqualTo(uint(46));
         assertThat(values.get(1)).isEqualTo(uint(43));
         assertThat(values.get(2)).isEqualTo(uint(86));
+        assertThat(values.get(3)).isEqualTo(uint(86));
     }
 
     @Test
@@ -51,10 +48,6 @@ class ThreadTest {
         catch(ExecutionException ex) {
             BrokenMathException cause = (BrokenMathException) ex.getCause();
             assertThat(cause.error).isEqualTo(MathIsBroken.MATH_IS_BROKE);
-        }
-        finally {
-            // explicitly shutdown the thread so that we can test post conditions
-            tc.shutdown();
         }
     }
 
@@ -72,10 +65,6 @@ class ThreadTest {
         catch(ExecutionException ex) {
             BrokenMathException cause = (BrokenMathException) ex.getCause();
             assertThat(cause.error).isEqualTo(MathIsBroken.DROPPED);
-        }
-        finally {
-            // explicitly shutdown the thread so that we can test post conditions
-            tc.shutdown();
         }
     }
 }

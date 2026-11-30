@@ -85,8 +85,8 @@ namespace foo.Tests
         [Fact]
         public void CallbackTest()
         {            
-            using var cbSource = new CallbackSource();
-            
+            var cbSource = new CallbackSource();
+
             var cb = new CallbackImpl();
             cbSource.SetInterface(cb);
 
@@ -114,9 +114,11 @@ namespace foo.Tests
             Assert.Equal("sully", cb.names[1].LastName);
         }
 
+        // not inlined, so the source is unreachable once it returns
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         private void SingleRun(Counters counters)
         {
-            using var cbSource = new CallbackSource();
+            var cbSource = new CallbackSource();
             cbSource.SetInterface(new CallbackFinalizerCounterImpl(counters));
             cbSource.SetValue(76);
         }
@@ -132,9 +134,11 @@ namespace foo.Tests
                 SingleRun(counters);
             }
 
+            // the sources' finalizers release the callbacks, which a second pass then collects
             GC.Collect();
             GC.WaitForPendingFinalizers();
             GC.Collect();
+            GC.WaitForPendingFinalizers();
 
             Assert.Equal(numRuns, counters.numConstructorsCalled);
             Assert.Equal(numRuns, counters.numFinalizersCalled);

@@ -115,7 +115,6 @@ pub fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
         .method(queue_error)?
         .method(drop_next_add)?
         .async_method(add_async)?
-        .custom_destroy("shutdown")?
         .doc("A class that manipulations integers on a Rust thread")?
         .build()?;
 

@@ -59,7 +59,6 @@ pub fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
         .method(increment_value)?
         .method(observe_destruction)?
         .static_method(construction_counter)?
-        .custom_destroy("shutdown")?
         .doc("A test class")?
         .build()?;
 

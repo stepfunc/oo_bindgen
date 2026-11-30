@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 using Xunit;
 using foo;
 
@@ -9,18 +10,26 @@ namespace foo.Tests
         [Fact]
         public void ConstructionDestructionTest()
         {
-            Assert.Equal(0u, TestClass.ConstructionCounter());
+            var flag = new DestructionFlag();
+            UseAndDrop(flag);
+            Assert.False(flag.IsSet());
 
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+
+            Assert.True(flag.IsSet());
+        }
+
+        // not inlined, so the instance is unreachable once it returns
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void UseAndDrop(DestructionFlag flag)
+        {
             var testclass = new TestClass(41);
-            Assert.Equal(1u, TestClass.ConstructionCounter());
+            testclass.ObserveDestruction(flag);
             Assert.Equal(41u, testclass.GetValue());
 
             testclass.IncrementValue();
             Assert.Equal(42u, testclass.GetValue());
-
-            testclass.Shutdown();
-
-            Assert.Equal(0u, TestClass.ConstructionCounter());
-        }       
+        }
     }
 }

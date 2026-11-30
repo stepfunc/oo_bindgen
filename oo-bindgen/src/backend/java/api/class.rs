@@ -13,9 +13,6 @@ pub(crate) fn generate(
 
     // Class definition
     f.writeln(&format!("public final class {classname}"))?;
-    if matches!(class.destruction_mode, DestructionMode::Dispose) {
-        f.write(" implements AutoCloseable")?;
-    }
 
     blocked(f, |f| {
         f.writeln("final private long self;")?;
@@ -36,7 +33,7 @@ pub(crate) fn generate(
         }
 
         if let Some(destructor) = &class.destructor {
-            generate_destructor(f, destructor, &class.destruction_mode)?;
+            generate_destructor(f, destructor)?;
             f.newline()?;
         }
 
@@ -146,37 +143,8 @@ fn generate_constructor(
 fn generate_destructor(
     f: &mut dyn Printer,
     destructor: &ClassDestructor<Validated>,
-    destruction_mode: &DestructionMode,
 ) -> FormattingResult<()> {
-    if destruction_mode.is_manual_destruction() {
-        documentation(f, |f| {
-            // Print top-level documentation
-            javadoc_print(f, &destructor.function.doc)?;
-            f.newline()?;
-
-            // Print each parameter value
-            for param in destructor.function.arguments.iter().skip(1) {
-                f.writeln(&format!("@param {} ", param.name.mixed_case()))?;
-                docstring_print(f, &param.doc)?;
-            }
-
-            Ok(())
-        })?;
-    }
-
-    match destruction_mode {
-        DestructionMode::Automatic => {
-            f.writeln("private void close()")?;
-        }
-        DestructionMode::Custom(name) => {
-            f.writeln(&format!("public void {}()", name.mixed_case()))?;
-        }
-        DestructionMode::Dispose => {
-            // AutoCloseable implementation
-            f.writeln("@Override")?;
-            f.writeln("public void close()")?;
-        }
-    }
+    f.writeln("private void close()")?;
 
     blocked(f, |f| {
         f.writeln("if (this.disposed.getAndSet(true))")?;
@@ -195,13 +163,7 @@ fn generate_destructor(
     // Finalizer method
     f.writeln("@Override")?;
     f.writeln("public void finalize()")?;
-    blocked(f, |f| {
-        if let DestructionMode::Custom(name) = destruction_mode {
-            f.writeln(&format!("this.{}();", name.mixed_case()))
-        } else {
-            f.writeln("this.close();")
-        }
-    })
+    blocked(f, |f| f.writeln("this.close();"))
 }
 
 fn generate_method(f: &mut dyn Printer, method: &Method<Validated>) -> FormattingResult<()> {

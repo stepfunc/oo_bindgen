@@ -403,6 +403,13 @@ impl LibraryBuilder {
         ClassConstructorBuilder::new(self, class)
     }
 
+    /// Define the destructor of a class.
+    ///
+    /// C# and Java free an instance through the garbage collector, so every pointer to a class
+    /// with a destructor that native code hands to them (a return value, a struct field or a
+    /// callback argument) transfers ownership: the binding destroys it once. A pointer native code
+    /// only lends, for example for the length of a callback, must be to a class without a
+    /// destructor.
     pub fn define_destructor<D: Into<Doc<Unvalidated>>>(
         &mut self,
         class: ClassDeclarationHandle,

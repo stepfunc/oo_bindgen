@@ -110,11 +110,6 @@ pub struct DestructionProbe {
     done: bool,
 }
 
-thread_local! {
-    // the iterator must outlive the call that returns it; the next call replaces it
-    static PROBE: std::cell::RefCell<Option<Box<DestructionProbe>>> = const { std::cell::RefCell::new(None) };
-}
-
 pub unsafe fn test_class_destroyed_during_conversion(
     testclass: *mut TestClass,
     collector: crate::ffi::Collector,
@@ -125,11 +120,9 @@ pub unsafe fn test_class_destroyed_during_conversion(
         value: 0,
         done: false,
     });
-    let destroyed = PROBE.with(|slot| {
-        let mut slot = slot.borrow_mut();
-        let probe: &mut DestructionProbe = slot.insert(probe);
-        probe as *mut DestructionProbe
-    });
+    // leaked: a caller can keep the iterator past this call, and a collector can request another
+    // probe while this one is in use, so each keeps its own storage; tests create a handful
+    let destroyed: *mut DestructionProbe = Box::leak(probe);
     crate::ffi::ProbeResult { destroyed }
 }
 

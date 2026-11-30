@@ -159,7 +159,7 @@ where
 /// class and stay raw pointers too.
 pub(crate) fn native_handle_type(class: &ClassDeclarationHandle) -> String {
     if has_native_handle(class) {
-        format!("{}.NativeHandle", class.name.camel_case())
+        format!("{}.OoBindgenHandle", class.name.camel_case())
     } else {
         INT_PTR_STRING.to_string()
     }

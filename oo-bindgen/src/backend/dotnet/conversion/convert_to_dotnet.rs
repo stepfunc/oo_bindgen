@@ -138,7 +138,14 @@ impl ConvertToDotNet for FunctionReturnStructField {
     }
 
     fn adopts_class(&self) -> bool {
-        matches!(self, Self::ClassRef(_))
+        match self {
+            Self::ClassRef(_) => true,
+            // a nested struct that holds a class is converted first too, adopting it first
+            Self::Struct(UniversalOr::Specific(x)) => {
+                x.fields().any(|field| field.field_type.adopts_class())
+            }
+            Self::Struct(UniversalOr::Universal(_)) | Self::Basic(_) | Self::Iterator(_) => false,
+        }
     }
 }
 

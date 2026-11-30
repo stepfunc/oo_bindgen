@@ -10,7 +10,8 @@ pub fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
         )?
         .begin_callback("collect", "Collect garbage and run pending cleanup")?
         .end_callback()?
-        .build_sync()?;
+        // owned by native code, so a probe can run it after the call that received it returns
+        .build_async()?;
 
     // u8 rather than bool: the JNI generator can't convert an iterator of bool
     let probe_iterator = lib.define_iterator("destruction_probe", Primitive::U8)?;
@@ -61,7 +62,7 @@ pub fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
         .define_method("observe_destruction", test_class.clone())?
         .param(
             "flag",
-            destruction_flag,
+            destruction_flag.clone(),
             "Flag to set when this instance is destroyed",
         )?
         .doc("Set {param:flag} when this instance is destroyed, so a test can observe when that happens")?

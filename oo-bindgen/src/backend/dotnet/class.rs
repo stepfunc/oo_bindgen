@@ -22,10 +22,10 @@ pub(crate) fn generate(
         f.writeln(&format!("public sealed class {classname}"))?;
 
         blocked(f, |f| {
-            f.writeln("internal readonly NativeHandle self;")?;
+            f.writeln("internal readonly OoBindgenHandle self;")?;
             f.newline()?;
 
-            f.writeln(&format!("internal {classname}(NativeHandle self)"))?;
+            f.writeln(&format!("internal {classname}(OoBindgenHandle self)"))?;
             blocked(f, |f| f.writeln("this.self = self;"))?;
             f.newline()?;
 
@@ -34,12 +34,12 @@ pub(crate) fn generate(
                 "internal static {classname} FromNative(IntPtr self)"
             ))?;
             blocked(f, |f| {
-                f.writeln("return FromNative(new NativeHandle(self));")
+                f.writeln("return FromNative(new OoBindgenHandle(self));")
             })?;
             f.newline()?;
 
             f.writeln(&format!(
-                "internal static {classname} FromNative(NativeHandle self)"
+                "internal static {classname} FromNative(OoBindgenHandle self)"
             ))?;
             blocked(f, |f| {
                 f.writeln(&format!(
@@ -165,12 +165,16 @@ fn generate_native_handle(
     f: &mut dyn Printer,
     destructor: Option<&ClassDestructor<Validated>>,
 ) -> FormattingResult<()> {
-    f.writeln("internal sealed class NativeHandle : SafeHandle")?;
+    // no schema name can contain "oo_bindgen", and the base type is qualified so a schema class
+    // named `safe_handle` can't shadow it
+    f.writeln(
+        "internal sealed class OoBindgenHandle : global::System.Runtime.InteropServices.SafeHandle",
+    )?;
     blocked(f, |f| {
         // the marshaller creates the handle for a returned pointer through this constructor
-        f.writeln("public NativeHandle() : base(IntPtr.Zero, true) {}")?;
+        f.writeln("public OoBindgenHandle() : base(global::System.IntPtr.Zero, true) {}")?;
         f.newline()?;
-        f.writeln("internal NativeHandle(IntPtr self) : base(IntPtr.Zero, true)")?;
+        f.writeln("internal OoBindgenHandle(IntPtr self) : base(IntPtr.Zero, true)")?;
         blocked(f, |f| f.writeln("SetHandle(self);"))?;
         f.newline()?;
         f.writeln("public override bool IsInvalid => handle == IntPtr.Zero;")?;

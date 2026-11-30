@@ -32,8 +32,7 @@ impl CallbackSource {
         self.callback
             .as_ref()
             .map_or(Duration::from_millis(0), |cb| {
-                cb.on_duration(value)
-                    .map_or(Duration::from_millis(0), |value| value)
+                cb.on_duration(value).unwrap_or(Duration::from_millis(0))
             })
     }
 }

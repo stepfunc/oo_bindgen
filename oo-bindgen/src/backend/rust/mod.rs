@@ -372,7 +372,7 @@ impl<'a> RustCodegen<'a> {
                     }
                 }
                 SignatureType::ErrorWithReturn(_, _, _) | SignatureType::ErrorNoReturn(_) => {
-                    f.writeln(&format!("match crate::{}(", &handle.name))?;
+                    f.writeln(&format!("match crate::{}(", handle.name))?;
                 }
             }
 

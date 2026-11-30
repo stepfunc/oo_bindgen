@@ -6,7 +6,7 @@ pub struct InnerByteIterator<'a> {
 }
 
 pub unsafe fn inner_byte_iterator_next(
-    it: *mut crate::InnerByteIterator,
+    it: *mut crate::InnerByteIterator<'_>,
 ) -> Option<&crate::ffi::ByteValue> {
     if it.is_null() {
         return None;
@@ -30,7 +30,9 @@ pub struct ChunkIterator<'a> {
     chunk_size: usize,
 }
 
-pub unsafe fn chunk_iterator_next(it: *mut crate::ChunkIterator) -> Option<&crate::ffi::Chunk> {
+pub unsafe fn chunk_iterator_next(
+    it: *mut crate::ChunkIterator<'_>,
+) -> Option<&crate::ffi::Chunk<'_>> {
     if it.is_null() {
         return None;
     }

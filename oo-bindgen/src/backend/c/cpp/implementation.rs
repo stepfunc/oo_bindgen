@@ -932,7 +932,7 @@ where
                     if last {
                         f.writeln(&value)?;
                     } else {
-                        f.writeln(&format!("{},", &value))?;
+                        f.writeln(&format!("{},", value))?;
                     }
                 }
                 Ok(())

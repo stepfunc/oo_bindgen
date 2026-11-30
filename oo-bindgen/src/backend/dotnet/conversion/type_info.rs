@@ -1,6 +1,6 @@
 use crate::model::*;
 
-const INT_PTR_STRING: &str = "IntPtr";
+pub(crate) const INT_PTR_STRING: &str = "IntPtr";
 
 /// provides information about a type
 pub(crate) trait TypeInfo {
@@ -151,6 +151,22 @@ where
     fn get_native_type(&self) -> String {
         format!("I{}NativeAdapter", self.name.camel_case())
     }
+}
+
+/// The `SafeHandle` type that P/Invoke takes and returns for a class, so the marshaller keeps an
+/// instance alive for the length of each call. Struct fields and callback arguments stay raw
+/// pointers, which the class's `FromNative` adopts. Iterators and collections have no wrapper
+/// class and stay raw pointers too.
+pub(crate) fn native_handle_type(class: &ClassDeclarationHandle) -> String {
+    if has_native_handle(class) {
+        format!("{}.NativeHandle", class.name.camel_case())
+    } else {
+        INT_PTR_STRING.to_string()
+    }
+}
+
+pub(crate) fn has_native_handle(class: &ClassDeclarationHandle) -> bool {
+    class.class_type == ClassType::Normal
 }
 
 impl TypeInfo for ClassDeclarationHandle {
@@ -322,7 +338,7 @@ impl TypeInfo for FunctionArgument {
             FunctionArgument::Collection(x) => x.get_native_type(),
             FunctionArgument::Struct(x) => x.get_native_type(),
             FunctionArgument::StructRef(x) => x.inner.get_native_type(),
-            FunctionArgument::ClassRef(x) => x.get_native_type(),
+            FunctionArgument::ClassRef(x) => native_handle_type(x),
             FunctionArgument::Interface(x) => x.get_native_type(),
         }
     }
@@ -392,7 +408,7 @@ impl TypeInfo for FunctionReturnValue {
         match self {
             Self::Basic(x) => x.get_native_type(),
             Self::String(x) => x.get_native_type(),
-            Self::ClassRef(x) => x.get_native_type(),
+            Self::ClassRef(x) => native_handle_type(x),
             Self::Struct(x) => x.get_native_type(),
             Self::StructRef(x) => x.untyped().get_native_type(),
             Self::PrimitiveRef(x) => x.get_native_type(),

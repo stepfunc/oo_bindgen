@@ -36,6 +36,8 @@ pub(crate) fn generate_native_functions_class(
     })?;
     f.newline()?;
 
+    let destructors = destructor_names(lib);
+
     namespaced(f, &lib.settings.name, |f| {
         f.writeln(&format!("internal class {NATIVE_FUNCTIONS_CLASSNAME}"))?;
         blocked(f, |f| {
@@ -55,7 +57,7 @@ pub(crate) fn generate_native_functions_class(
 
             for func in lib.functions() {
                 f.newline()?;
-                write_conversion_wrapper(f, func)?;
+                write_conversion_wrapper(f, func, &destructors)?;
             }
 
             Ok(())
@@ -76,11 +78,32 @@ pub(crate) fn generate_native_functions_class(
         f.writeln("internal class PInvoke")?;
         blocked(f, |f| {
             for func in lib.functions() {
-                write_pinvoke_signature(f, func, &lib.settings.c_ffi_prefix, config)?;
+                write_pinvoke_signature(f, func, &lib.settings.c_ffi_prefix, config, &destructors)?;
             }
             Ok(())
         })
     })
+}
+
+/// A class's `ReleaseHandle` passes its raw pointer to the destructor: the handle can't be marshalled
+/// while it is being released
+fn destructor_names(lib: &Library) -> std::collections::HashSet<Name> {
+    lib.classes()
+        .filter_map(|class| class.destructor.as_ref())
+        .map(|destructor| destructor.function.name.clone())
+        .collect()
+}
+
+fn arg_native_type(
+    func: &Function<Validated>,
+    arg_type: &FunctionArgument,
+    destructors: &std::collections::HashSet<Name>,
+) -> String {
+    if destructors.contains(&func.name) {
+        INT_PTR_STRING.to_string()
+    } else {
+        arg_type.get_native_type()
+    }
 }
 
 fn write_exception_and_return_blocks(
@@ -129,6 +152,7 @@ fn write_exception_and_return_blocks(
 fn write_conversion_wrapper(
     f: &mut dyn Printer,
     func: &Handle<Function<Validated>>,
+    destructors: &std::collections::HashSet<Name>,
 ) -> FormattingResult<()> {
     f.write(&format!(
         "internal static {} {}(",
@@ -140,7 +164,13 @@ fn write_conversion_wrapper(
         &func
             .arguments
             .iter()
-            .map(|param| format!("{} {}", param.arg_type.get_native_type(), param.name))
+            .map(|param| {
+                format!(
+                    "{} {}",
+                    arg_native_type(func, &param.arg_type, destructors),
+                    param.name
+                )
+            })
             .collect::<Vec<String>>()
             .join(", "),
     )?;
@@ -213,6 +243,7 @@ fn write_pinvoke_signature(
     handle: &Handle<Function<Validated>>,
     prefix: &str,
     config: &DotnetBindgenConfig,
+    destructors: &std::collections::HashSet<Name>,
 ) -> FormattingResult<()> {
     f.writeln(&format!(
         "[DllImport(\"{}\", CallingConvention = CallingConvention.Cdecl, EntryPoint = \"{}_{}\")]",
@@ -238,7 +269,13 @@ fn write_pinvoke_signature(
         &handle
             .arguments
             .iter()
-            .map(|param| format!("{} {}", param.arg_type.get_native_type(), param.name))
+            .map(|param| {
+                format!(
+                    "{} {}",
+                    arg_native_type(handle, &param.arg_type, destructors),
+                    param.name
+                )
+            })
             .collect::<Vec<String>>()
             .join(", "),
     )?;

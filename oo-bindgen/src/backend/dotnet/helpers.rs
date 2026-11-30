@@ -203,6 +203,14 @@ pub(crate) fn call_native_function(
             ""
         };
 
+        // A borrowed result is copied above, after P/Invoke has released its references, so each
+        // class argument stays alive until the copy is done
+        for param in method.arguments.iter() {
+            if matches!(&param.arg_type, FunctionArgument::ClassRef(x) if has_native_handle(x)) {
+                f.writeln(&format!("GC.KeepAlive(_{});", param.name.mixed_case()))?;
+            }
+        }
+
         // Return (if required)
         if !method.return_type.is_none() {
             f.writeln(&format!("{return_destination}{return_name};"))?;
@@ -244,8 +252,13 @@ pub(crate) fn call_dotnet_function(
     method: &CallbackFunction<Validated>,
     return_destination: &str,
 ) -> FormattingResult<()> {
-    // Write the type conversions
-    for arg in method.arguments.iter() {
+    // Adopt owned class pointers before any other conversion, so their handles free them if a
+    // later conversion throws
+    let (classes, others): (Vec<_>, Vec<_>) = method
+        .arguments
+        .iter()
+        .partition(|arg| matches!(arg.arg_type, CallbackArgument::Class(_)));
+    for arg in classes.into_iter().chain(others) {
         let conversion = arg
             .arg_type
             .convert_to_dotnet(&arg.name.mixed_case())

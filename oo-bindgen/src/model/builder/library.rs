@@ -596,6 +596,11 @@ impl LibraryBuilder {
         Ok(iter)
     }
 
+    /// Define a collection, which bindings fill by calling its native `add` function once per
+    /// element.
+    ///
+    /// The native `add` must copy what it needs from the element during the call and must not keep
+    /// a pointer to it. C# and Java keep a class element alive only for the length of that call.
     pub fn define_collection<N: IntoName, A: Into<FunctionArgument>>(
         &mut self,
         class_name: N,

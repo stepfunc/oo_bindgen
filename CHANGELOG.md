@@ -1,4 +1,5 @@
 ### 0.9.0 ###
+* :shield: C# classes hold their native pointer in a `SafeHandle`, which P/Invoke keeps alive for the length of each call, and generated code keeps class arguments alive until a borrowed result is copied. The garbage collector could previously free an instance while native code was still using it.
 * :bell: Remove `custom_destroy` and `disposable_destroy`. C# and Java classes no longer have a public method that frees them: the garbage collector frees every class with a destructor. A library that needs an explicit stop defines an ordinary method for it.
 
 ### 0.8.8 ###

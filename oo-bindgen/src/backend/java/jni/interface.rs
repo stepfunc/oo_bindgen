@@ -47,8 +47,7 @@ pub(crate) fn generate(
                         ))?;
                     }
                     f.writeln(&format!(
-                        "{destroy_func_name}: Some({}_{destroy_func_name}),",
-                        interface.name
+                        "{destroy_func_name}: Some(crate::util::drop_context),"
                     ))?;
                     f.writeln(&format!(
                         "{ctx_variable_name}: crate::util::new_context(_env, self)?,"
@@ -63,21 +62,6 @@ pub(crate) fn generate(
         for cb in &interface.callbacks {
             write_callback(f, config, interface, cb, &ctx_variable_name)?;
         }
-
-        f.newline()?;
-        f.writeln(&format!(
-            "extern \"C\" fn {}_{destroy_func_name}({ctx_variable_name}: *mut std::ffi::c_void) {{",
-            interface.name
-        ))?;
-        indented(f, |f| {
-            f.writeln(
-                "// safety: the native library calls this once, with the context of the interface",
-            )?;
-            f.writeln(&format!(
-                "unsafe {{ crate::util::drop_context::<{interface_name}>({ctx_variable_name}) }}"
-            ))
-        })?;
-        f.writeln("}")?;
     }
 
     Ok(())
@@ -118,17 +102,13 @@ fn write_callback(
     ))?;
     indented(f, |f| {
         f.writeln(&format!(
-            "crate::util::call_java(\"{}.{}\", {}, |_env| {{",
+            "crate::util::call_java::<{}, _>(\"{}.{}\", {ctx_variable_name}, {}, |_env, _this| {{",
+            interface.name.camel_case(),
             interface.name.camel_case(),
             cb.name.mixed_case(),
             fallback_value(&cb.fallback, config.ffi_name)
         ))?;
         indented(f, |f| {
-            f.writeln("// safety: the native library passes the context of the interface")?;
-            f.writeln(&format!(
-                "let _this = unsafe {{ crate::util::context::<{}>({ctx_variable_name}) }};",
-                interface.name.camel_case()
-            ))?;
             for arg in &cb.arguments {
                 if let Some(conversion) = arg.arg_type.maybe_convert(&arg.name) {
                     f.writeln(&format!("let {} = {conversion};", arg.name))?;
@@ -146,19 +126,16 @@ fn write_callback(
                 })
                 .collect::<String>();
             let invocation = format!("_this.{}(_env{args})", cb.name);
-
-            match cb.return_type.get_value() {
+            // the invocation returns the Rust type unless the result needs converting
+            let converted = cb.return_type.get_value().and_then(|x| {
+                let converted = x.to_rust(&format!("{invocation}?"))?;
+                Some(x.call_site(&converted).unwrap_or(converted))
+            });
+            match converted {
                 None => f.writeln(&invocation),
-                Some(return_type) => match return_type.to_rust("_result") {
-                    None => f.writeln(&invocation),
-                    Some(converted) => {
-                        f.writeln(&format!("let _result = {invocation}?;"))?;
-                        f.writeln(&format!("let _result = {converted};"))?;
-                        let value = return_type
-                            .call_site("_result")
-                            .unwrap_or_else(|| "_result".to_string());
-                        f.writeln(&format!("Ok({value})"))
-                    }
+                Some(x) => match x.strip_suffix('?') {
+                    Some(result) => f.writeln(result),
+                    None => f.writeln(&format!("Ok({x})")),
                 },
             }
         })?;

@@ -3,7 +3,7 @@ use std::io::Write;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use jni::errors::{Error, Result};
-use jni::objects::{Global, JClass, JObject, JString};
+use jni::objects::{JClass, JObject, JString};
 use jni::refs::{LoaderContext, Reference};
 use jni::strings::{JNIStr, JNIString};
 use jni::{Env, JavaVM};
@@ -88,34 +88,16 @@ pub(crate) fn string_to_jni<'local>(
 }
 
 /// Create the context of a native interface: a global reference to the Java implementation
-pub(crate) fn new_context<'any, T>(env: &Env, obj: &T) -> Result<*mut c_void>
-where
-    T: Reference + AsRef<JObject<'any>>,
-{
-    let global: Global<T::GlobalKind> = env.new_global_ref(obj)?;
-    Ok(Box::into_raw(Box::new(global)) as *mut c_void)
+pub(crate) fn new_context(env: &Env, obj: &JObject) -> Result<*mut c_void> {
+    Ok(env.new_global_ref(obj)?.into_raw().cast())
 }
 
-/// Get the Java implementation of a native interface
-///
-/// # Safety
-///
-/// `ctx` must come from [new_context] with the same `T` and not have been dropped
-pub(crate) unsafe fn context<'a, T: Reference>(ctx: *mut c_void) -> &'a Global<T::GlobalKind> {
-    unsafe { &*(ctx as *const Global<T::GlobalKind>) }
-}
-
-/// Drop the context of a native interface
-///
-/// # Safety
-///
-/// `ctx` must come from [new_context] with the same `T` and is no longer used
-pub(crate) unsafe fn drop_context<T: Reference>(ctx: *mut c_void) {
-    let global = unsafe { Box::from_raw(ctx as *mut Global<T::GlobalKind>) };
-    // drop the reference on an attached thread so it isn't attached and detached again
-    let outcome = catch_unwind(AssertUnwindSafe(move || {
-        JavaVM::singleton()?.attach_current_thread(|_| -> Result<()> {
-            drop(global);
+/// Release the context of a native interface, which the native library does once
+pub(crate) extern "C" fn drop_context(ctx: *mut c_void) {
+    let outcome = catch_unwind(AssertUnwindSafe(|| {
+        JavaVM::singleton()?.attach_current_thread(|env| -> Result<()> {
+            // safety: the context is the global reference that `new_context` created
+            drop(unsafe { env.global_from_raw::<JObject>(ctx.cast()) });
             Ok(())
         })
     }));
@@ -135,14 +117,21 @@ pub(crate) unsafe fn drop_context<T: Reference>(ctx: *mut c_void) {
 /// library's logging, since the failing callback could be the logger: a Java exception with its
 /// stack trace, any other error or panic with the name of the callback. A Java exception left
 /// pending by the callback selects the fallback even if the call returned a value.
-pub(crate) fn call_java<T>(
+///
+/// `ctx` is the context that the native library passes to the callbacks of an interface whose
+/// Java implementation, an instance of `T`, is passed to `call`.
+pub(crate) fn call_java<T: Reference, R>(
     callback: &str,
-    fallback: T,
-    call: impl FnOnce(&mut Env) -> Result<T>,
-) -> T {
-    let outcome = catch_unwind(AssertUnwindSafe(|| -> Result<Option<T>> {
+    ctx: *mut c_void,
+    fallback: R,
+    call: impl for<'local> FnOnce(&mut Env<'local>, T::Kind<'local>) -> Result<R>,
+) -> R {
+    let outcome = catch_unwind(AssertUnwindSafe(|| -> Result<Option<R>> {
         JavaVM::singleton()?.attach_current_thread(|env| {
-            let result = catch_unwind(AssertUnwindSafe(|| call(env)));
+            // safety: the context is a global reference to an instance of T from `new_context`,
+            // which outlives the call
+            let this = unsafe { T::kind_from_raw(ctx.cast()) };
+            let result = catch_unwind(AssertUnwindSafe(|| call(env, this)));
             let threw = describe_exception(env);
             Ok(match result {
                 Err(payload) => {

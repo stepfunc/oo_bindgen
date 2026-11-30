@@ -1,10 +1,14 @@
+use crate::backend::FormattingResult;
 use crate::model::*;
 
 /// Rust expression of the value a callback returns to native code when the Java call fails
-pub(crate) fn fallback_value(value: &DefaultCallbackReturnValue, ffi_name: &str) -> String {
+pub(crate) fn fallback_value(
+    value: &DefaultCallbackReturnValue,
+    ffi_name: &str,
+) -> FormattingResult<String> {
     match value {
-        DefaultCallbackReturnValue::Void => "()".to_string(),
-        DefaultCallbackReturnValue::Basic(x) => basic_value(x),
+        DefaultCallbackReturnValue::Void => Ok("()".to_string()),
+        DefaultCallbackReturnValue::Basic(x) => Ok(basic_value(x)),
         DefaultCallbackReturnValue::InitializedStruct(x) => {
             struct_value(&x.handle, &x.initializer, ffi_name)
         }
@@ -22,19 +26,20 @@ fn basic_value(value: &BasicValue) -> String {
 }
 
 fn primitive_value(value: &PrimitiveValue) -> String {
-    match value {
-        PrimitiveValue::Bool(x) => x.to_string(),
-        PrimitiveValue::U8(x) => format!("{x}u8"),
-        PrimitiveValue::S8(x) => format!("{x}i8"),
-        PrimitiveValue::U16(x) => format!("{x}u16"),
-        PrimitiveValue::S16(x) => format!("{x}i16"),
-        PrimitiveValue::U32(x) => format!("{x}u32"),
-        PrimitiveValue::S32(x) => format!("{x}i32"),
-        PrimitiveValue::U64(x) => format!("{x}u64"),
-        PrimitiveValue::S64(x) => format!("{x}i64"),
-        PrimitiveValue::Float(x) => float_value(f64::from(*x), "f32"),
-        PrimitiveValue::Double(x) => float_value(*x, "f64"),
-    }
+    let number = match *value {
+        PrimitiveValue::Bool(x) => return x.to_string(),
+        PrimitiveValue::U8(x) => NumberValue::U8(x),
+        PrimitiveValue::S8(x) => NumberValue::S8(x),
+        PrimitiveValue::U16(x) => NumberValue::U16(x),
+        PrimitiveValue::S16(x) => NumberValue::S16(x),
+        PrimitiveValue::U32(x) => NumberValue::U32(x),
+        PrimitiveValue::S32(x) => NumberValue::S32(x),
+        PrimitiveValue::U64(x) => NumberValue::U64(x),
+        PrimitiveValue::S64(x) => NumberValue::S64(x),
+        PrimitiveValue::Float(x) => NumberValue::Float(x),
+        PrimitiveValue::Double(x) => NumberValue::Double(x),
+    };
+    number_value(&number)
 }
 
 fn number_value(value: &NumberValue) -> String {
@@ -59,6 +64,7 @@ fn float_value(x: f64, ty: &str) -> String {
         let sign = if x < 0.0 { "NEG_" } else { "" };
         format!("{ty}::{sign}INFINITY")
     } else {
+        // `{:?}` keeps the sign of negative zero and always has a decimal point
         format!("{x:?}{ty}")
     }
 }
@@ -68,52 +74,50 @@ fn struct_value<D: DocReference>(
     handle: &UniversalStructHandle,
     initializer: &Handle<Initializer<D>>,
     ffi_name: &str,
-) -> String {
-    let fields = handle
-        .fields
+) -> FormattingResult<String> {
+    // a zero-parameter initializer has a value for every field
+    let fields = initializer
+        .values
         .iter()
-        .filter_map(|field| {
-            let value = initializer.values.iter().find(|x| x.name == field.name)?;
-            Some(format!(
+        .map(|x| {
+            Ok(format!(
                 "{}: {}",
-                field.name,
-                default_value(&value.value, ffi_name)
+                x.name,
+                default_value(&x.value, ffi_name)?
             ))
         })
-        .collect::<Vec<_>>()
+        .collect::<FormattingResult<Vec<_>>>()?
         .join(", ");
-    format!(
+    Ok(format!(
         "{ffi_name}::ffi::{} {{ {fields} }}",
         handle.name().camel_case()
-    )
+    ))
 }
 
-fn default_value(value: &ValidatedDefaultValue, ffi_name: &str) -> String {
+fn default_value(value: &ValidatedDefaultValue, ffi_name: &str) -> FormattingResult<String> {
     match value {
-        ValidatedDefaultValue::Bool(x) => x.to_string(),
-        ValidatedDefaultValue::Number(x) => number_value(x),
-        ValidatedDefaultValue::Duration(DurationType::Milliseconds, x) => {
-            format!("{}u64", x.as_millis())
+        ValidatedDefaultValue::Bool(x) => Ok(x.to_string()),
+        ValidatedDefaultValue::Number(x) => Ok(number_value(x)),
+        ValidatedDefaultValue::Duration(t, x) => Ok(format!("{}u64", t.get_value_string(*x))),
+        ValidatedDefaultValue::Enum(handle, variant) => {
+            match handle.variants.iter().find(|x| &x.name == variant) {
+                Some(x) => Ok(x.value.to_string()),
+                None => Err(format!("{variant} is not a variant of {}", handle.name).into()),
+            }
         }
-        ValidatedDefaultValue::Duration(DurationType::Seconds, x) => {
-            format!("{}u64", x.as_secs())
-        }
-        ValidatedDefaultValue::Enum(handle, variant) => handle
-            .variants
-            .iter()
-            .find(|x| &x.name == variant)
-            .map(|x| x.value.to_string())
-            .unwrap_or_default(),
-        ValidatedDefaultValue::String(x) => {
-            format!("concat!({x:?}, \"\\0\").as_ptr().cast::<std::os::raw::c_char>()")
-        }
+        ValidatedDefaultValue::String(x) => Ok(format!(
+            "concat!({x:?}, \"\\0\").as_ptr().cast::<std::os::raw::c_char>()"
+        )),
         ValidatedDefaultValue::DefaultStruct(StructType::Universal(handle), _, name) => {
             match handle.initializers.iter().find(|x| &x.name == name) {
                 Some(initializer) => struct_value(handle, initializer, ffi_name),
-                None => String::new(),
+                None => Err(format!("{} has no initializer {name}", handle.name()).into()),
             }
         }
-        // only universal structs have zero-parameter initializers used as callback values
-        ValidatedDefaultValue::DefaultStruct(_, _, _) => String::new(),
+        ValidatedDefaultValue::DefaultStruct(x, _, _) => Err(format!(
+            "{} is not a universal struct, so it can't be the field of a callback's fallback",
+            x.name()
+        )
+        .into()),
     }
 }

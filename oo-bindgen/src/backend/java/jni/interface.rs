@@ -106,7 +106,7 @@ fn write_callback(
             interface.name.camel_case(),
             interface.name.camel_case(),
             cb.name.mixed_case(),
-            fallback_value(&cb.fallback, config.ffi_name)
+            fallback_value(&cb.fallback, config.ffi_name)?
         ))?;
         indented(f, |f| {
             for arg in &cb.arguments {

@@ -17,17 +17,13 @@ pub(crate) trait ConvertibleToRust {
     /// Optionally, convert an expression (variable) to a primary type
     /// This usually takes the form of a shadowed variable
     ///
-    /// **note:** This should only be used in contexts where primitives are unboxed.
+    /// **note:** primitives are unboxed, unlike the items of a Java list
     fn to_rust(&self, expr: &str) -> Option<String>;
 
-    /// Same as `to_rust` but used in contexts where primitives are always boxed, e.g.
-    /// when converting values in a Java list to a native collection type
-    fn to_rust_from_object(&self, expr: &str) -> Option<String> {
-        self.to_rust(expr)
+    /// Convert an expression to the type passed to the native function
+    fn call_site(&self, expr: &str) -> String {
+        expr.to_string()
     }
-
-    /// Optional, convert an expression to another type at the function call site
-    fn call_site(&self, expr: &str) -> Option<String>;
 }
 
 /// conversion of a bound Java type with a `to_rust` method
@@ -40,8 +36,8 @@ impl ConvertibleToRust for StringType {
         Some(format!("crate::util::string_to_rust(_env, &{expr})?"))
     }
 
-    fn call_site(&self, expr: &str) -> Option<String> {
-        Some(format!("{expr}.as_ptr()"))
+    fn call_site(&self, expr: &str) -> String {
+        format!("{expr}.as_ptr()")
     }
 }
 
@@ -49,7 +45,7 @@ impl ConvertibleToRust for Primitive {
     fn to_rust(&self, expr: &str) -> Option<String> {
         match self {
             Primitive::U8 | Primitive::U16 | Primitive::U32 | Primitive::U64 => {
-                self.to_rust_from_object(expr)
+                Some(format!("{expr}.unbox(_env)?"))
             }
             // JNI primitives are the Rust types
             Primitive::Bool
@@ -61,14 +57,6 @@ impl ConvertibleToRust for Primitive {
             | Primitive::Double => None,
         }
     }
-
-    fn to_rust_from_object(&self, expr: &str) -> Option<String> {
-        Some(format!("{expr}.unbox(_env)?"))
-    }
-
-    fn call_site(&self, _expr: &str) -> Option<String> {
-        None
-    }
 }
 
 impl ConvertibleToRust for DurationType {
@@ -78,19 +66,11 @@ impl ConvertibleToRust for DurationType {
             DurationType::Seconds => format!("{expr}.to_rust_seconds(_env)?"),
         })
     }
-
-    fn call_site(&self, _expr: &str) -> Option<String> {
-        None
-    }
 }
 
 impl ConvertibleToRust for Handle<Enum<Unvalidated>> {
     fn to_rust(&self, expr: &str) -> Option<String> {
         bound_to_rust(expr)
-    }
-
-    fn call_site(&self, _expr: &str) -> Option<String> {
-        None
     }
 }
 
@@ -103,15 +83,7 @@ impl ConvertibleToRust for BasicType {
         }
     }
 
-    fn to_rust_from_object(&self, expr: &str) -> Option<String> {
-        match self {
-            BasicType::Primitive(x) => x.to_rust_from_object(expr),
-            BasicType::Duration(x) => x.to_rust_from_object(expr),
-            BasicType::Enum(x) => x.to_rust_from_object(expr),
-        }
-    }
-
-    fn call_site(&self, expr: &str) -> Option<String> {
+    fn call_site(&self, expr: &str) -> String {
         match self {
             BasicType::Primitive(x) => x.call_site(expr),
             BasicType::Duration(x) => x.call_site(expr),
@@ -129,9 +101,9 @@ impl ConvertibleToRust for CollectionHandle {
         ))
     }
 
-    fn call_site(&self, expr: &str) -> Option<String> {
+    fn call_site(&self, expr: &str) -> String {
         // use the inner native collection type for the function call
-        Some(format!("*{expr}"))
+        format!("*{expr}")
     }
 }
 
@@ -140,7 +112,7 @@ impl ConvertibleToRust for AsynchronousInterface {
         self.inner.to_rust(expr)
     }
 
-    fn call_site(&self, expr: &str) -> Option<String> {
+    fn call_site(&self, expr: &str) -> String {
         self.inner.call_site(expr)
     }
 }
@@ -149,10 +121,6 @@ impl ConvertibleToRust for InterfaceHandle {
     fn to_rust(&self, expr: &str) -> Option<String> {
         bound_to_rust(expr)
     }
-
-    fn call_site(&self, _expr: &str) -> Option<String> {
-        None
-    }
 }
 
 impl ConvertibleToRust for FunctionArgStructDeclaration {
@@ -160,9 +128,9 @@ impl ConvertibleToRust for FunctionArgStructDeclaration {
         bound_to_rust(expr)
     }
 
-    fn call_site(&self, expr: &str) -> Option<String> {
+    fn call_site(&self, expr: &str) -> String {
         // borrow the converted struct, there is an implicit conversion to *mut
-        Some(format!("&{expr}.1"))
+        format!("&{expr}.1")
     }
 }
 
@@ -174,8 +142,8 @@ where
         bound_to_rust(expr)
     }
 
-    fn call_site(&self, expr: &str) -> Option<String> {
-        Some(format!("{expr}.1"))
+    fn call_site(&self, expr: &str) -> String {
+        format!("{expr}.1")
     }
 }
 
@@ -187,14 +155,7 @@ impl ConvertibleToRust for UniversalOr<FunctionArgStructField> {
         }
     }
 
-    fn to_rust_from_object(&self, expr: &str) -> Option<String> {
-        match self {
-            UniversalOr::Specific(x) => x.to_rust_from_object(expr),
-            UniversalOr::Universal(x) => x.to_rust_from_object(expr),
-        }
-    }
-
-    fn call_site(&self, expr: &str) -> Option<String> {
+    fn call_site(&self, expr: &str) -> String {
         match self {
             UniversalOr::Specific(x) => x.call_site(expr),
             UniversalOr::Universal(x) => x.call_site(expr),
@@ -204,11 +165,7 @@ impl ConvertibleToRust for UniversalOr<FunctionArgStructField> {
 
 impl ConvertibleToRust for ClassDeclarationHandle {
     fn to_rust(&self, expr: &str) -> Option<String> {
-        bound_to_rust(expr)
-    }
-
-    fn call_site(&self, _expr: &str) -> Option<String> {
-        None
+        Some(format!("{expr}.pointer(_env)? as *mut _"))
     }
 }
 
@@ -225,19 +182,7 @@ impl ConvertibleToRust for FunctionArgument {
         }
     }
 
-    fn to_rust_from_object(&self, expr: &str) -> Option<String> {
-        match self {
-            FunctionArgument::Basic(x) => x.to_rust_from_object(expr),
-            FunctionArgument::String(x) => x.to_rust_from_object(expr),
-            FunctionArgument::Collection(x) => x.to_rust_from_object(expr),
-            FunctionArgument::Struct(x) => x.to_rust_from_object(expr),
-            FunctionArgument::StructRef(x) => x.to_rust_from_object(expr),
-            FunctionArgument::ClassRef(x) => x.to_rust_from_object(expr),
-            FunctionArgument::Interface(x) => x.to_rust_from_object(expr),
-        }
-    }
-
-    fn call_site(&self, expr: &str) -> Option<String> {
+    fn call_site(&self, expr: &str) -> String {
         match self {
             FunctionArgument::Basic(x) => x.call_site(expr),
             FunctionArgument::String(x) => x.call_site(expr),
@@ -258,14 +203,7 @@ impl ConvertibleToRust for CallbackReturnValue {
         }
     }
 
-    fn to_rust_from_object(&self, expr: &str) -> Option<String> {
-        match self {
-            CallbackReturnValue::Basic(x) => x.to_rust_from_object(expr),
-            CallbackReturnValue::Struct(x) => x.to_rust_from_object(expr),
-        }
-    }
-
-    fn call_site(&self, expr: &str) -> Option<String> {
+    fn call_site(&self, expr: &str) -> String {
         match self {
             CallbackReturnValue::Basic(x) => x.call_site(expr),
             CallbackReturnValue::Struct(x) => x.call_site(expr),
@@ -283,16 +221,7 @@ impl ConvertibleToRust for FunctionArgStructField {
         }
     }
 
-    fn to_rust_from_object(&self, expr: &str) -> Option<String> {
-        match self {
-            FunctionArgStructField::Basic(x) => x.to_rust_from_object(expr),
-            FunctionArgStructField::String(x) => x.to_rust_from_object(expr),
-            FunctionArgStructField::Interface(x) => x.to_rust_from_object(expr),
-            FunctionArgStructField::Struct(x) => x.to_rust_from_object(expr),
-        }
-    }
-
-    fn call_site(&self, expr: &str) -> Option<String> {
+    fn call_site(&self, expr: &str) -> String {
         match self {
             FunctionArgStructField::Basic(x) => x.call_site(expr),
             FunctionArgStructField::String(x) => x.call_site(expr),
@@ -311,15 +240,7 @@ impl ConvertibleToRust for UniversalStructField {
         }
     }
 
-    fn to_rust_from_object(&self, expr: &str) -> Option<String> {
-        match self {
-            UniversalStructField::Basic(x) => x.to_rust_from_object(expr),
-            UniversalStructField::Struct(x) => x.to_rust_from_object(expr),
-            UniversalStructField::String(x) => x.to_rust_from_object(expr),
-        }
-    }
-
-    fn call_site(&self, expr: &str) -> Option<String> {
+    fn call_site(&self, expr: &str) -> String {
         match self {
             UniversalStructField::Basic(x) => x.call_site(expr),
             UniversalStructField::Struct(x) => x.call_site(expr),

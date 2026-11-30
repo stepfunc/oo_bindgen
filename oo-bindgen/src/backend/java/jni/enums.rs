@@ -13,7 +13,8 @@ pub(crate) fn generate(
         let enum_name = enumeration.name.camel_case();
 
         let mut binding = Binding::library("enums", &enumeration.name, package);
-        binding.field("value", "value", SigType::Primitive("jint"), Access::Get);
+        // the value is what the native library receives
+        binding.field("to_rust", "value", SigType::Primitive("jint"), Access::Get);
         for variant in &enumeration.variants {
             binding.static_field(
                 &variant_getter(&variant.name),
@@ -26,10 +27,6 @@ pub(crate) fn generate(
         f.newline()?;
         f.writeln(&format!("impl {enum_name}<'_> {{"))?;
         indented(f, |f| {
-            f.writeln("pub(crate) fn to_rust(&self, _env: &jni::Env) -> jni::errors::Result<std::os::raw::c_int> {")?;
-            indented(f, |f| f.writeln("self.value(_env)"))?;
-            f.writeln("}")?;
-            f.newline()?;
             f.writeln(&format!("pub(crate) fn to_jni<'local>(_env: &mut jni::Env<'local>, value: std::os::raw::c_int) -> jni::errors::Result<{enum_name}<'local>> {{"))?;
             indented(f, |f| {
                 f.writeln("match value {")?;
@@ -53,7 +50,7 @@ pub(crate) fn generate(
     Ok(())
 }
 
-/// getter of the static field that holds a variant, kept apart from the `value` getter
+/// getter of the static field that holds a variant, kept apart from the `to_rust` getter
 fn variant_getter(variant: &Name) -> String {
     format!("variant_{variant}")
 }

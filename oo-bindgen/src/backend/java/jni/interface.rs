@@ -129,7 +129,7 @@ fn write_callback(
             // the invocation returns the Rust type unless the result needs converting
             let converted = cb.return_type.get_value().and_then(|x| {
                 let converted = x.to_rust(&format!("{invocation}?"))?;
-                Some(x.call_site(&converted).unwrap_or(converted))
+                Some(x.call_site(&converted))
             });
             match converted {
                 None => f.writeln(&invocation),

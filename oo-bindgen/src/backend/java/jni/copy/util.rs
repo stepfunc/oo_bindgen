@@ -66,13 +66,22 @@ fn throw_link_error(message: &str) {
     }
 }
 
-/// Allocate an object of a bound class without running a constructor
-pub(crate) fn alloc<'local, T: Reference>(env: &mut Env<'local>) -> Result<T::Kind<'local>> {
-    let class = T::lookup_class(env, &LoaderContext::None)?;
-    let class: &JClass = &class;
-    let obj = env.alloc_object(class)?;
-    // safety: the object is a new local reference to an instance of T's class
-    Ok(unsafe { T::kind_from_raw(obj.into_raw()) })
+/// Allocate an object of a bound class without running a constructor and `fill` it, in a local
+/// frame with room for `fields` references that are freed once the object is filled
+pub(crate) fn new_object<'local, T: Reference>(
+    env: &mut Env<'local>,
+    fields: usize,
+    fill: impl for<'a> FnOnce(&mut Env<'a>, &T::Kind<'a>) -> Result<()>,
+) -> Result<T::Kind<'local>> {
+    env.with_local_frame_returning_local::<_, T, Error>(fields + 1, |env| {
+        let class = T::lookup_class(env, &LoaderContext::None)?;
+        let class: &JClass = &class;
+        let obj = env.alloc_object(class)?;
+        // safety: the object is a new local reference to an instance of T's class
+        let obj = unsafe { T::kind_from_raw(obj.into_raw()) };
+        fill(env, &obj)?;
+        Ok(obj)
+    })
 }
 
 /// Copy a Java string into the modified UTF-8 that the native library receives

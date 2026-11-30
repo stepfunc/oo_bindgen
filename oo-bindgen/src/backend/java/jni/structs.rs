@@ -68,62 +68,74 @@ where
 {
     let struct_name = structure.name().camel_case();
     let ffi_struct_name = format!("{}::ffi::{}", config.ffi_name, struct_name);
-    let guard_struct_name = format!("{struct_name}Guard");
+    let guard = struct_guard(structure);
 
-    f.newline()?;
-    f.writeln(&format!(
-        "/// Keeps alive the data that a {ffi_struct_name} points to"
-    ))?;
-    f.writeln(&format!("pub(crate) struct {guard_struct_name} {{"))?;
-    indented(f, |f| {
-        for x in structure.fields.iter() {
-            if let Some(guard_type) = x.field_type.guard_type() {
-                f.writeln(&format!("_{}: {},", x.name, guard_type))?;
+    if let Some(guard) = &guard {
+        f.newline()?;
+        f.writeln(&format!(
+            "/// Keeps alive the data that a {ffi_struct_name} points to"
+        ))?;
+        f.writeln(&format!("pub(crate) struct {guard} {{"))?;
+        indented(f, |f| {
+            for x in structure.fields.iter() {
+                if let Some(guard_type) = x.field_type.guard_type() {
+                    f.writeln(&format!("_{}: {},", x.name, guard_type))?;
+                }
             }
-        }
-        Ok(())
-    })?;
-    f.writeln("}")?;
+            Ok(())
+        })?;
+        f.writeln("}")?;
+    }
 
     f.newline()?;
     f.writeln(&format!("impl {struct_name}<'_> {{"))?;
     indented(f, |f| {
-        f.writeln(&format!("pub(crate) fn to_rust(&self, _env: &mut jni::Env) -> jni::errors::Result<({guard_struct_name}, {ffi_struct_name})> {{"))?;
+        f.writeln(&format!(
+            "pub(crate) fn to_rust(&self, _env: &mut jni::Env) -> jni::errors::Result<({}, {ffi_struct_name})> {{",
+            guard.as_deref().unwrap_or("()")
+        ))?;
         indented(f, |f| {
             for field in structure.fields() {
                 f.writeln(&format!("let {} = self.{}(_env)?;", field.name, field.name))?;
                 if let Some(converted) = field.field_type.to_rust(&field.name) {
-                    f.writeln(&format!("let {} = {};", field.name, converted))?;
+                    f.writeln(&format!("let {} = {converted};", field.name))?;
                 }
             }
 
             f.writeln(&format!("let _ffi_struct = {ffi_struct_name} {{"))?;
             indented(f, |f| {
                 for field in structure.fields() {
-                    match field.field_type.call_site(&field.name) {
-                        Some(converted) => f.writeln(&format!("{}: {converted},", field.name))?,
-                        None => f.writeln(&format!("{},", field.name))?,
+                    let value = field.field_type.call_site(&field.name);
+                    if value == field.name.as_ref() {
+                        f.writeln(&format!("{value},"))?;
+                    } else {
+                        f.writeln(&format!("{}: {value},", field.name))?;
                     }
                 }
                 Ok(())
             })?;
             f.writeln("};")?;
 
-            f.writeln(&format!("let _guard = {guard_struct_name} {{"))?;
-            indented(f, |f| {
-                for field in structure.fields() {
-                    if field.field_type.guard_type().is_some() {
-                        let value = field
-                            .field_type
-                            .guard_transform(&field.name)
-                            .unwrap_or_else(|| field.name.to_string());
-                        f.writeln(&format!("_{}: {value},", field.name))?;
-                    }
+            match &guard {
+                None => f.writeln("Ok(((), _ffi_struct))"),
+                Some(guard) => {
+                    f.writeln(&format!("let _guard = {guard} {{"))?;
+                    indented(f, |f| {
+                        for field in structure.fields() {
+                            if field.field_type.guard_type().is_some() {
+                                f.writeln(&format!(
+                                    "_{}: {},",
+                                    field.name,
+                                    field.field_type.guard_transform(&field.name)
+                                ))?;
+                            }
+                        }
+                        Ok(())
+                    })?;
+                    f.writeln("};")?;
+                    f.writeln("Ok((_guard, _ffi_struct))")
                 }
-                Ok(())
-            })?;
-            f.writeln("};")?;
-            f.writeln("Ok((_guard, _ffi_struct))")
+            }
         })?;
         f.writeln("}")
     })?;
@@ -146,15 +158,11 @@ where
     indented(f, |f| {
         f.writeln(&format!("pub(crate) fn to_jni<'local>(_env: &mut jni::Env<'local>, _value: &{ffi_struct_name}) -> jni::errors::Result<{struct_name}<'local>> {{"))?;
         indented(f, |f| {
-            f.writeln("// free the references to the field values when they've been set")?;
             f.writeln(&format!(
-                "_env.with_local_frame_returning_local::<_, {struct_name}, jni::errors::Error>({}, |_env| {{",
-                structure.fields.len() + 1
+                "crate::util::new_object::<{struct_name}>(_env, {}, |_env, _obj| {{",
+                structure.fields.len()
             ))?;
             indented(f, |f| {
-                f.writeln(&format!(
-                    "let _obj = crate::util::alloc::<{struct_name}>(_env)?;"
-                ))?;
                 for field in structure.fields() {
                     let value = format!("_value.{}", field.name);
                     let arg = match field.field_type.maybe_convert(&value) {
@@ -167,7 +175,7 @@ where
                     };
                     f.writeln(&format!("_obj.set_{}(_env, {arg})?;", field.name))?;
                 }
-                f.writeln("Ok(_obj)")
+                f.writeln("Ok(())")
             })?;
             f.writeln("})")
         })?;

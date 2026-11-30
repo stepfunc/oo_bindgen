@@ -108,7 +108,10 @@ where
 
 impl ConvertibleToJni for ClassDeclarationHandle {
     fn convert(&self, expr: &str) -> String {
-        format!("{}::to_jni(_env, {expr})?", self.sig_type().rust())
+        format!(
+            "{}::new(_env, {expr} as jni::sys::jlong)?",
+            self.sig_type().rust()
+        )
     }
 }
 
@@ -205,28 +208,6 @@ impl MaybeConvertibleToJni for FunctionReturnValue {
             Self::Struct(x) => x.maybe_convert(expr),
             Self::StructRef(x) => x.maybe_convert(expr),
             Self::PrimitiveRef(x) => x.maybe_convert(expr),
-        }
-    }
-}
-
-impl MaybeConvertibleToJni for CallbackReturnValue {
-    fn maybe_convert(&self, expr: &str) -> Option<String> {
-        match self {
-            Self::Basic(x) => x.maybe_convert(expr),
-            Self::Struct(x) => x.maybe_convert(expr),
-        }
-    }
-}
-
-impl<T, D> MaybeConvertibleToJni for OptionalReturnType<T, D>
-where
-    D: DocReference,
-    T: Clone + MaybeConvertibleToJni,
-{
-    fn maybe_convert(&self, expr: &str) -> Option<String> {
-        match self.get_value() {
-            None => None,
-            Some(return_type) => return_type.maybe_convert(expr),
         }
     }
 }

@@ -62,7 +62,7 @@ pub fn generate_jni(path: &Path, lib: &Library, config: &JniBindgenConfig) -> Fo
         enums::generate(f, lib, &package, &mut bindings)
     })?;
     module("classes", &mut f, |f| {
-        classes::generate(f, lib, config, &package, &mut bindings)
+        classes::generate(f, lib, &package, &mut bindings)
     })?;
     module("structs", &mut f, |f| {
         structs::generate(f, lib, config, &package, &mut bindings)
@@ -166,10 +166,7 @@ fn write_collection_conversion(
             if let Some(converted) = converted {
                 f.writeln(&format!("let _item = {converted};"))?;
             }
-            let arg = col
-                .item_type
-                .call_site("_item")
-                .unwrap_or_else(|| "_item".to_string());
+            let arg = col.item_type.call_site("_item");
             f.writeln(&format!(
                 "unsafe {{ {ffi}_{}(_collection, {arg}) }};",
                 col.add_func.name
@@ -226,7 +223,10 @@ fn write_function(
     config: &JniBindgenConfig,
     handle: &Handle<Function<Validated>>,
 ) -> FormattingResult<()> {
-    let args = handle
+    let error_type = handle.error_type.get();
+    let return_type = handle.return_type.get_value();
+
+    let params = handle
         .arguments
         .iter()
         .map(|param| {
@@ -237,79 +237,72 @@ fn write_function(
             )
         })
         .collect::<String>();
-    let returns = match handle.return_type.get_value() {
+    let returns = match return_type {
         None => "()".to_string(),
         Some(x) => local_type(x.sig_type()),
     };
 
     f.newline()?;
     f.writeln(&format!(
-        "fn {}<'local>(_env: &mut jni::Env<'local>, _class: jni::objects::JClass<'local>{}) -> jni::errors::Result<{}> {{",
-        handle.name, args, returns
+        "fn {}<'local>(_env: &mut jni::Env<'local>, _class: jni::objects::JClass<'local>{params}) -> jni::errors::Result<{returns}> {{",
+        handle.name
     ))?;
     indented(f, |f| {
-        // Perform the primary conversion of the parameters if required
         for param in &handle.arguments {
             if let Some(converted) = param.arg_type.to_rust(&param.name) {
                 f.writeln(&format!("let {} = {};", param.name, converted))?;
             }
         }
 
-        let extra_param = match handle.get_signature_type() {
-            SignatureType::ErrorWithReturn(_, _, _) => Some("_out.as_mut_ptr()".to_string()),
-            _ => None,
-        };
-
-        // list of arguments in the invocation
+        // with an error, the native function returns the error code and writes the value to `_out`
+        let out = error_type.is_some() && return_type.is_some();
         let args = handle
             .arguments
             .iter()
-            .map(|param| {
-                param
-                    .arg_type
-                    .call_site(&param.name)
-                    .unwrap_or_else(|| param.name.to_string())
-            })
-            .chain(extra_param)
+            .map(|param| param.arg_type.call_site(&param.name))
+            .chain(out.then(|| "_out.as_mut_ptr()".to_string()))
             .collect::<Vec<String>>()
             .join(", ");
-
         let invocation = format!(
-            "unsafe {{ {}::ffi::{}_{}({}) }}",
-            config.ffi_name, lib.settings.c_ffi_prefix, handle.name, args
+            "unsafe {{ {}::ffi::{}_{}({args}) }}",
+            config.ffi_name, lib.settings.c_ffi_prefix, handle.name
         );
 
-        let return_type = match handle.get_signature_type() {
-            SignatureType::NoErrorNoReturn => {
-                f.writeln(&format!("{invocation};"))?;
-                None
-            }
-            SignatureType::NoErrorWithReturn(return_type, _) => {
-                f.writeln(&format!("let _result = {invocation};"))?;
-                Some(return_type)
-            }
-            SignatureType::ErrorNoReturn(error_type) => {
-                f.writeln(&format!("let _result = {invocation};"))?;
-                write_error_check(f, &error_type)?;
-                None
-            }
-            SignatureType::ErrorWithReturn(error_type, return_type, _) => {
-                f.writeln("let mut _out = std::mem::MaybeUninit::uninit();")?;
-                f.writeln(&format!("let _result = {invocation};"))?;
-                write_error_check(f, &error_type)?;
-                f.writeln("let _result = unsafe { _out.assume_init() };")?;
-                Some(return_type)
+        if out {
+            f.writeln("let mut _out = std::mem::MaybeUninit::uninit();")?;
+        }
+        let value = match error_type {
+            None => invocation,
+            Some(error_type) => {
+                f.writeln(&format!("let _error = {invocation};"))?;
+                f.writeln("if _error != 0 {")?;
+                indented(f, |f| {
+                    f.writeln(&format!(
+                        "return crate::exceptions::{}::throw(_env, _error);",
+                        error_type.exception_name.camel_case()
+                    ))
+                })?;
+                f.writeln("}")?;
+                "unsafe { _out.assume_init() }".to_string()
             }
         };
 
         match return_type {
-            None => f.writeln("Ok(())"),
-            Some(return_type) => {
-                if let Some(conversion) = return_type.maybe_convert("_result") {
-                    f.writeln(&format!("let _result = {conversion};"))?;
-                }
-                f.writeln("Ok(_result)")
+            None if error_type.is_some() => f.writeln("Ok(())"),
+            None => {
+                f.writeln(&format!("{value};"))?;
+                f.writeln("Ok(())")
             }
+            Some(return_type) => match return_type.maybe_convert("_result") {
+                None => f.writeln(&format!("Ok({value})")),
+                Some(converted) => {
+                    f.writeln(&format!("let _result = {value};"))?;
+                    match converted.strip_suffix('?') {
+                        Some(converted) => f.writeln(converted),
+                        None => f.writeln(&format!("Ok({converted})")),
+                    }
+                }
+            },
         }
     })?;
     f.writeln("}")
@@ -321,21 +314,6 @@ fn local_type(sig: SigType) -> String {
         SigType::Primitive(x) => format!("jni::sys::{x}"),
         x => format!("{}<'local>", x.rust_path()),
     }
-}
-
-/// throw the exception of a function's error type for a non-zero error code
-fn write_error_check(
-    f: &mut dyn Printer,
-    error_type: &ErrorType<Validated>,
-) -> FormattingResult<()> {
-    f.writeln("if _result != 0 {")?;
-    indented(f, |f| {
-        f.writeln(&format!(
-            "return crate::exceptions::{}::throw(_env, _result);",
-            error_type.exception_name.camel_case()
-        ))
-    })?;
-    f.writeln("}")
 }
 
 /// escape a Java package or method name for the short name of a native method's JNI symbol

@@ -209,7 +209,7 @@ fn get_default_value(default: &ValidatedDefaultValue) -> String {
         ValidatedDefaultValue::DefaultStruct(handle, _, name) => {
             format!(
                 "{}_{}_{}()",
-                &handle.settings().c_ffi_prefix,
+                handle.settings().c_ffi_prefix,
                 handle.name(),
                 name
             )
@@ -470,14 +470,14 @@ fn write_function(
         f.writeln(&format!(
             "{} {}_{}(",
             error_type.inner.to_c_type(),
-            &handle.settings.c_ffi_prefix,
+            handle.settings.c_ffi_prefix,
             handle.name
         ))?;
     } else {
         f.writeln(&format!(
             "{} {}_{}(",
             handle.return_type.to_c_type(),
-            &handle.settings.c_ffi_prefix,
+            handle.settings.c_ffi_prefix,
             handle.name
         ))?;
     }

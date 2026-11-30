@@ -217,7 +217,7 @@ impl LibraryBuilder {
         error_name: T,
         exception_name: T,
         exception_type: ExceptionType,
-    ) -> BindResult<ErrorTypeBuilder> {
+    ) -> BindResult<ErrorTypeBuilder<'_>> {
         let exception_name = exception_name.into_name()?;
         let builder = self
             .define_enum(error_name)?
@@ -230,7 +230,7 @@ impl LibraryBuilder {
         ))
     }
 
-    pub fn define_constants<T: IntoName>(&mut self, name: T) -> BindResult<ConstantSetBuilder> {
+    pub fn define_constants<T: IntoName>(&mut self, name: T) -> BindResult<ConstantSetBuilder<'_>> {
         Ok(ConstantSetBuilder::new(self, name.into_name()?))
     }
 
@@ -287,7 +287,7 @@ impl LibraryBuilder {
     pub fn define_universal_struct(
         &mut self,
         declaration: UniversalStructDeclaration,
-    ) -> BindResult<UniversalStructBuilder> {
+    ) -> BindResult<UniversalStructBuilder<'_>> {
         if self.fields.structs.contains_key(&declaration.inner) {
             Err(BindingErrorVariant::StructAlreadyDefined {
                 handle: declaration.inner,
@@ -302,7 +302,7 @@ impl LibraryBuilder {
     pub fn define_opaque_struct(
         &mut self,
         declaration: UniversalStructDeclaration,
-    ) -> BindResult<UniversalStructBuilder> {
+    ) -> BindResult<UniversalStructBuilder<'_>> {
         if self.fields.structs.contains_key(&declaration.inner) {
             Err(BindingErrorVariant::StructAlreadyDefined {
                 handle: declaration.inner,
@@ -317,7 +317,7 @@ impl LibraryBuilder {
     pub fn define_callback_argument_struct<T>(
         &mut self,
         declaration: T,
-    ) -> BindResult<CallbackArgStructBuilder>
+    ) -> BindResult<CallbackArgStructBuilder<'_>>
     where
         T: Into<CallbackArgStructDeclaration>,
     {
@@ -336,7 +336,7 @@ impl LibraryBuilder {
     pub fn define_function_return_struct<T>(
         &mut self,
         declaration: T,
-    ) -> BindResult<FunctionReturnStructBuilder>
+    ) -> BindResult<FunctionReturnStructBuilder<'_>>
     where
         T: Into<FunctionReturnStructDeclaration>,
     {
@@ -355,7 +355,7 @@ impl LibraryBuilder {
     pub fn define_function_argument_struct<T>(
         &mut self,
         declaration: T,
-    ) -> BindResult<FunctionArgStructBuilder>
+    ) -> BindResult<FunctionArgStructBuilder<'_>>
     where
         T: Into<FunctionArgStructDeclaration>,
     {
@@ -371,11 +371,11 @@ impl LibraryBuilder {
     }
 
     /// Define an enumeration
-    pub fn define_enum<T: IntoName>(&mut self, name: T) -> BindResult<EnumBuilder> {
+    pub fn define_enum<T: IntoName>(&mut self, name: T) -> BindResult<EnumBuilder<'_>> {
         Ok(EnumBuilder::new(self, name.into_name()?))
     }
 
-    pub fn define_function<T: IntoName>(&mut self, name: T) -> BindResult<FunctionBuilder> {
+    pub fn define_function<T: IntoName>(&mut self, name: T) -> BindResult<FunctionBuilder<'_>> {
         self.define_function_with_category(name, FunctionCategory::Native)
     }
 
@@ -383,7 +383,7 @@ impl LibraryBuilder {
         &mut self,
         name: T,
         class: ClassDeclarationHandle,
-    ) -> BindResult<ClassMethodBuilder> {
+    ) -> BindResult<ClassMethodBuilder<'_>> {
         ClassMethodBuilder::new(self, name.into_name()?, class)
     }
 
@@ -392,14 +392,14 @@ impl LibraryBuilder {
         name: T,
         class: ClassDeclarationHandle,
         future: FutureInterface<Unvalidated>,
-    ) -> BindResult<FutureMethodBuilder> {
+    ) -> BindResult<FutureMethodBuilder<'_>> {
         FutureMethodBuilder::new(self, name.into_name()?, class, future)
     }
 
     pub fn define_constructor(
         &mut self,
         class: ClassDeclarationHandle,
-    ) -> BindResult<ClassConstructorBuilder> {
+    ) -> BindResult<ClassConstructorBuilder<'_>> {
         ClassConstructorBuilder::new(self, class)
     }
 
@@ -415,7 +415,7 @@ impl LibraryBuilder {
         &mut self,
         name: T,
         category: FunctionCategory,
-    ) -> BindResult<FunctionBuilder> {
+    ) -> BindResult<FunctionBuilder<'_>> {
         Ok(FunctionBuilder::new(self, name.into_name()?, category))
     }
 
@@ -457,7 +457,7 @@ impl LibraryBuilder {
     pub fn define_class(
         &mut self,
         declaration: &ClassDeclarationHandle,
-    ) -> BindResult<ClassBuilder> {
+    ) -> BindResult<ClassBuilder<'_>> {
         self.check_class_declaration(declaration)?;
         if self.fields.classes.contains_key(declaration) {
             Err(BindingErrorVariant::ClassAlreadyDefined {
@@ -469,7 +469,10 @@ impl LibraryBuilder {
         }
     }
 
-    pub fn define_static_class<T: IntoName>(&mut self, name: T) -> BindResult<StaticClassBuilder> {
+    pub fn define_static_class<T: IntoName>(
+        &mut self,
+        name: T,
+    ) -> BindResult<StaticClassBuilder<'_>> {
         Ok(StaticClassBuilder::new(self, name.into_name()?))
     }
 
@@ -538,7 +541,7 @@ impl LibraryBuilder {
         &mut self,
         name: T,
         doc: D,
-    ) -> BindResult<InterfaceBuilder> {
+    ) -> BindResult<InterfaceBuilder<'_>> {
         Ok(InterfaceBuilder::new(self, name.into_name()?, doc.into()))
     }
 

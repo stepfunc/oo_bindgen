@@ -11,7 +11,7 @@ where
     inner: &'a T,
 }
 
-fn pointer<T>(inner: &T) -> Pointer<T>
+fn pointer<T>(inner: &T) -> Pointer<'_, T>
 where
     T: CType,
 {

@@ -9,13 +9,10 @@ use crate::model::*;
 ///
 /// 2) `call_site` is called to do a secondary conversion to extract the final type passed to
 ///    the native function. This is generally used to get an inner type from some RAII type, e.g.
-///    JavaString.
+///    a string guard.
 ///
-/// Conversions assume that there are two variables in scope:
-///
-/// * _env - JNIEnv
-/// * _cache - Pre-allocated JniCache
-///
+/// Conversions assume that `_env: &mut jni::Env` is in scope and that they are in a function
+/// returning `jni::errors::Result`.
 pub(crate) trait ConvertibleToRust {
     /// Optionally, convert an expression (variable) to a primary type
     /// This usually takes the form of a shadowed variable
@@ -33,9 +30,14 @@ pub(crate) trait ConvertibleToRust {
     fn call_site(&self, expr: &str) -> Option<String>;
 }
 
+/// conversion of a bound Java type with a `to_rust` method
+fn bound_to_rust(expr: &str) -> Option<String> {
+    Some(format!("{expr}.to_rust(_env)?"))
+}
+
 impl ConvertibleToRust for StringType {
     fn to_rust(&self, expr: &str) -> Option<String> {
-        Some(format!("_env.get_string({expr}.into()).unwrap()"))
+        Some(format!("crate::util::string_to_rust(_env, &{expr})?"))
     }
 
     fn call_site(&self, expr: &str) -> Option<String> {
@@ -46,62 +48,34 @@ impl ConvertibleToRust for StringType {
 impl ConvertibleToRust for Primitive {
     fn to_rust(&self, expr: &str) -> Option<String> {
         match self {
-            Primitive::Bool => Some(format!("{expr} != 0")),
-            Primitive::U8 => Some(format!("_cache.unsigned.byte.to_rust(&_env, {expr})")),
-            Primitive::S8 => None,
-            Primitive::U16 => Some(format!("_cache.unsigned.short.to_rust(&_env, {expr})")),
-            Primitive::S16 => None,
-            Primitive::U32 => Some(format!("_cache.unsigned.integer.to_rust(&_env, {expr})")),
-            Primitive::S32 => None,
-            Primitive::U64 => Some(format!("_cache.unsigned.long.to_rust(&_env, {expr})")),
-            Primitive::S64 => None,
-            Primitive::Float => None,
-            Primitive::Double => None,
+            Primitive::U8 | Primitive::U16 | Primitive::U32 | Primitive::U64 => {
+                self.to_rust_from_object(expr)
+            }
+            // JNI primitives are the Rust types
+            Primitive::Bool
+            | Primitive::S8
+            | Primitive::S16
+            | Primitive::S32
+            | Primitive::S64
+            | Primitive::Float
+            | Primitive::Double => None,
         }
     }
 
     fn to_rust_from_object(&self, expr: &str) -> Option<String> {
-        match self {
-            Primitive::Bool => Some(format!("_cache.primitives.boolean.value(&_env, {expr})")),
-            Primitive::U8 => self.to_rust(expr),
-            Primitive::S8 => Some(format!("_cache.primitives.byte.value(&_env, {expr})")),
-            Primitive::U16 => self.to_rust(expr),
-            Primitive::S16 => Some(format!("_cache.primitives.short.value(&_env, {expr})")),
-            Primitive::U32 => self.to_rust(expr),
-            Primitive::S32 => Some(format!("_cache.primitives.integer.value(&_env, {expr})")),
-            Primitive::U64 => self.to_rust(expr),
-            Primitive::S64 => Some(format!("_cache.primitives.long.value(&_env, {expr})")),
-            Primitive::Float => Some(format!("_cache.primitives.float.value(&_env, {expr})")),
-            Primitive::Double => Some(format!("_cache.primitives.double.value(&_env, {expr})")),
-        }
+        Some(format!("{expr}.unbox(_env)?"))
     }
 
     fn call_site(&self, _expr: &str) -> Option<String> {
-        match self {
-            Primitive::Bool => None,
-            Primitive::U8 => None,
-            Primitive::S8 => None,
-            Primitive::U16 => None,
-            Primitive::S16 => None,
-            Primitive::U32 => None,
-            Primitive::S32 => None,
-            Primitive::U64 => None,
-            Primitive::S64 => None,
-            Primitive::Float => None,
-            Primitive::Double => None,
-        }
+        None
     }
 }
 
 impl ConvertibleToRust for DurationType {
     fn to_rust(&self, expr: &str) -> Option<String> {
         Some(match self {
-            DurationType::Milliseconds => {
-                format!("_cache.duration.to_rust_millis(&_env, {expr})")
-            }
-            DurationType::Seconds => {
-                format!("_cache.duration.to_rust_seconds(&_env, {expr})")
-            }
+            DurationType::Milliseconds => format!("{expr}.to_rust_millis(_env)?"),
+            DurationType::Seconds => format!("{expr}.to_rust_seconds(_env)?"),
         })
     }
 
@@ -112,10 +86,7 @@ impl ConvertibleToRust for DurationType {
 
 impl ConvertibleToRust for Handle<Enum<Unvalidated>> {
     fn to_rust(&self, expr: &str) -> Option<String> {
-        Some(format!(
-            "_cache.enums.{}.to_rust(&_env, {})",
-            self.name, expr
-        ))
+        bound_to_rust(expr)
     }
 
     fn call_site(&self, _expr: &str) -> Option<String> {
@@ -153,9 +124,8 @@ impl ConvertibleToRust for CollectionHandle {
     fn to_rust(&self, expr: &str) -> Option<String> {
         // create the helper guard object that allocates and fills the native collection from the list
         Some(format!(
-            "collections::{}::new(_env, {}).unwrap()",
+            "crate::collections::{}::new(_env, &{expr})?",
             self.collection_class.name.camel_case(),
-            expr
         ))
     }
 
@@ -177,10 +147,7 @@ impl ConvertibleToRust for AsynchronousInterface {
 
 impl ConvertibleToRust for InterfaceHandle {
     fn to_rust(&self, expr: &str) -> Option<String> {
-        Some(format!(
-            "_cache.interfaces.{}.to_rust(&_env, {})",
-            self.name, expr
-        ))
+        bound_to_rust(expr)
     }
 
     fn call_site(&self, _expr: &str) -> Option<String> {
@@ -190,10 +157,7 @@ impl ConvertibleToRust for InterfaceHandle {
 
 impl ConvertibleToRust for FunctionArgStructDeclaration {
     fn to_rust(&self, expr: &str) -> Option<String> {
-        Some(format!(
-            "_cache.structs.{}.to_rust(_cache, &_env, {})",
-            self.inner.name, expr
-        ))
+        bound_to_rust(expr)
     }
 
     fn call_site(&self, expr: &str) -> Option<String> {
@@ -207,11 +171,7 @@ where
     T: StructFieldType,
 {
     fn to_rust(&self, expr: &str) -> Option<String> {
-        Some(format!(
-            "_cache.structs.{}.to_rust(_cache, &_env, {})",
-            self.name(),
-            expr
-        ))
+        bound_to_rust(expr)
     }
 
     fn call_site(&self, expr: &str) -> Option<String> {
@@ -244,10 +204,7 @@ impl ConvertibleToRust for UniversalOr<FunctionArgStructField> {
 
 impl ConvertibleToRust for ClassDeclarationHandle {
     fn to_rust(&self, expr: &str) -> Option<String> {
-        Some(format!(
-            "_cache.classes.{}.to_rust(&_env, {})",
-            self.name, expr
-        ))
+        bound_to_rust(expr)
     }
 
     fn call_site(&self, _expr: &str) -> Option<String> {

@@ -1,3 +1,4 @@
+use crate::backend::java::jni::binding::{Access, Binding, Bindings};
 use crate::backend::java::jni::conversion::*;
 use crate::backend::java::jni::JniBindgenConfig;
 use crate::backend::*;
@@ -7,82 +8,27 @@ pub(crate) fn generate(
     f: &mut dyn Printer,
     lib: &Library,
     config: &JniBindgenConfig,
+    package: &str,
+    bindings: &mut Bindings,
 ) -> FormattingResult<()> {
-    f.newline()?;
-
-    generate_top_level_cache(f, lib)?;
-
-    f.newline()?;
-
-    f.writeln("mod instances {")?;
-    indented(f, |f| generate_structs(f, lib, config))?;
-    f.writeln("}")
-}
-
-fn generate_top_level_cache(f: &mut dyn Printer, lib: &Library) -> FormattingResult<()> {
-    // Top-level enums struct
-    f.writeln("pub struct Structs")?;
-    blocked(f, |f| {
-        for structure in lib.structs() {
-            f.writeln(&format!(
-                "pub {}: instances::{},",
-                structure.name(),
-                structure.name().camel_case()
-            ))?;
-        }
-
-        Ok(())
-    })?;
-
-    f.newline()?;
-
-    f.writeln("impl Structs")?;
-    blocked(f, |f| {
-        f.writeln("pub fn init(env: &jni::JNIEnv) -> Self")?;
-        blocked(f, |f| {
-            f.writeln("Self")?;
-            blocked(f, |f| {
-                for structure in lib.structs() {
-                    f.writeln(&format!(
-                        "{}: instances::{}::init(env),",
-                        structure.name(),
-                        structure.name().camel_case()
-                    ))?;
-                }
-                Ok(())
-            })
-        })
-    })
-}
-
-fn generate_structs(
-    f: &mut dyn Printer,
-    lib: &Library,
-    config: &JniBindgenConfig,
-) -> FormattingResult<()> {
-    // Each struct implementation
     for st in lib.structs() {
         match st {
             StructType::FunctionArg(x) => {
-                generate_struct_fields(f, x)?;
-                generate_struct_init(f, x, config)?;
-                generate_conversion_to_rust(f, x, config)?;
+                write_binding(f, x, package, bindings, Access::Get)?;
+                write_conversion_to_rust(f, x, config)?;
             }
             StructType::FunctionReturn(x) => {
-                generate_struct_fields(f, x)?;
-                generate_struct_init(f, x, config)?;
-                generate_conversion_to_jni(f, x, config)?;
+                write_binding(f, x, package, bindings, Access::Set)?;
+                write_conversion_to_jni(f, x, config)?;
             }
             StructType::CallbackArg(x) => {
-                generate_struct_fields(f, x)?;
-                generate_struct_init(f, x, config)?;
-                generate_conversion_to_jni(f, x, config)?;
+                write_binding(f, x, package, bindings, Access::Set)?;
+                write_conversion_to_jni(f, x, config)?;
             }
             StructType::Universal(x) => {
-                generate_struct_fields(f, x)?;
-                generate_struct_init(f, x, config)?;
-                generate_conversion_to_rust(f, x, config)?;
-                generate_conversion_to_jni(f, x, config)?;
+                write_binding(f, x, package, bindings, Access::GetSet)?;
+                write_conversion_to_rust(f, x, config)?;
+                write_conversion_to_jni(f, x, config)?;
             }
         }
     }
@@ -90,213 +36,142 @@ fn generate_structs(
     Ok(())
 }
 
-fn generate_conversion_to_rust<T>(
+fn write_binding<T>(
+    f: &mut dyn Printer,
+    structure: &Handle<Struct<T, Validated>>,
+    package: &str,
+    bindings: &mut Bindings,
+    access: Access,
+) -> FormattingResult<()>
+where
+    T: StructFieldType + JniSigType,
+{
+    let mut binding = Binding::library(structure.name(), package);
+    for field in structure.fields() {
+        binding.field(
+            field.name.as_ref(),
+            &field.name.mixed_case(),
+            field.field_type.sig_type(),
+            access,
+        );
+    }
+    bindings.write(f, "structs", binding)
+}
+
+fn write_conversion_to_rust<T>(
     f: &mut dyn Printer,
     structure: &Handle<Struct<T, Validated>>,
     config: &JniBindgenConfig,
 ) -> FormattingResult<()>
 where
-    T: StructFieldType + UnwrapValue + ConvertibleToRust + GuardType + JniJavaType,
+    T: StructFieldType + ConvertibleToRust + GuardType,
 {
     let struct_name = structure.name().camel_case();
     let ffi_struct_name = format!("{}::ffi::{}", config.ffi_name, struct_name);
     let guard_struct_name = format!("{struct_name}Guard");
 
     f.newline()?;
-
     f.writeln(&format!(
-        "/// Guard object ensures a {ffi_struct_name} struct is valid"
+        "/// Keeps alive the data that a {ffi_struct_name} points to"
     ))?;
-    f.writeln(&format!("pub(crate) struct {guard_struct_name}<'a> {{"))?;
+    f.writeln(&format!("pub(crate) struct {guard_struct_name} {{"))?;
     indented(f, |f| {
-        if !structure
-            .fields
-            .iter()
-            .any(|x| x.field_type.guard_type().is_some())
-        {
-            f.writeln("/// empty guard objects require this field to make use of the lifetime")?;
-            f.writeln("_phantom: std::marker::PhantomData<&'a usize>,")?;
-        }
-
         for x in structure.fields.iter() {
             if let Some(guard_type) = x.field_type.guard_type() {
-                f.writeln(&format!("/// guard for the {} field", x.name))?;
-                f.writeln(&format!("{}: {},", x.name, guard_type))?;
+                f.writeln(&format!("_{}: {},", x.name, guard_type))?;
             }
         }
-
         Ok(())
     })?;
     f.writeln("}")?;
 
     f.newline()?;
-    f.writeln(&format!("impl {struct_name}"))?;
-    blocked(f, |f| {
-        f.writeln(&format!("pub(crate) fn to_rust<'a>(&self, _cache: &'a crate::JCache, _env: &'a jni::JNIEnv, obj: jni::sys::jobject) -> ({guard_struct_name}<'a>, {ffi_struct_name})"))?;
-        blocked(f, |f| {
-            // retrieve the fields from the jobject
+    f.writeln(&format!("impl {struct_name}<'_> {{"))?;
+    indented(f, |f| {
+        f.writeln(&format!("pub(crate) fn to_rust(&self, _env: &mut jni::Env) -> jni::errors::Result<({guard_struct_name}, {ffi_struct_name})> {{"))?;
+        indented(f, |f| {
             for field in structure.fields() {
-                f.writeln(&format!(
-                    "let {} = _env.get_field_unchecked(obj, self.{}, {}).unwrap().{};",
-                    field.name,
-                    field.name,
-                    field.field_type.jni_java_type(),
-                    field.field_type.unwrap_value()
-                ))?;
-            }
-
-            f.newline()?;
-
-            // transform the fields and shadow the variables
-            for field in structure.fields() {
+                f.writeln(&format!("let {} = self.{}(_env)?;", field.name, field.name))?;
                 if let Some(converted) = field.field_type.to_rust(&field.name) {
                     f.writeln(&format!("let {} = {};", field.name, converted))?;
                 }
             }
 
-            f.newline()?;
             f.writeln(&format!("let _ffi_struct = {ffi_struct_name} {{"))?;
             indented(f, |f| {
                 for field in structure.fields() {
-                    if let Some(converted) = field.field_type.call_site(&field.name) {
-                        f.writeln(&format!("{}: {},", field.name, converted))?;
-                    } else {
-                        f.writeln(&format!("{},", field.name))?;
+                    match field.field_type.call_site(&field.name) {
+                        Some(converted) => f.writeln(&format!("{}: {converted},", field.name))?,
+                        None => f.writeln(&format!("{},", field.name))?,
                     }
                 }
-
                 Ok(())
             })?;
             f.writeln("};")?;
-
-            f.newline()?;
 
             f.writeln(&format!("let _guard = {guard_struct_name} {{"))?;
             indented(f, |f| {
-                if structure
-                    .fields
-                    .iter()
-                    .any(|f| f.field_type.guard_type().is_some())
-                {
-                    for field in structure
-                        .fields
-                        .iter()
-                        .filter(|x| x.field_type.guard_type().is_some())
-                    {
-                        if let Some(transform) = field.field_type.guard_transform(&field.name) {
-                            f.writeln(&format!("{} : {},", field.name, transform))?;
-                        } else {
-                            f.writeln(&format!("{},", field.name))?;
-                        }
+                for field in structure.fields() {
+                    if field.field_type.guard_type().is_some() {
+                        let value = field
+                            .field_type
+                            .guard_transform(&field.name)
+                            .unwrap_or_else(|| field.name.to_string());
+                        f.writeln(&format!("_{}: {value},", field.name))?;
                     }
-                } else {
-                    f.writeln("_phantom: std::marker::PhantomData,")?;
                 }
                 Ok(())
             })?;
             f.writeln("};")?;
-
-            f.newline()?;
-
-            f.writeln("(_guard, _ffi_struct)")
-        })
-    })
+            f.writeln("Ok((_guard, _ffi_struct))")
+        })?;
+        f.writeln("}")
+    })?;
+    f.writeln("}")
 }
 
-fn generate_conversion_to_jni<T>(
+fn write_conversion_to_jni<T>(
     f: &mut dyn Printer,
     structure: &Handle<Struct<T, Validated>>,
     config: &JniBindgenConfig,
 ) -> FormattingResult<()>
 where
-    T: StructFieldType + MaybeConvertibleToJni,
+    T: StructFieldType + MaybeConvertibleToJni + JniSigType,
 {
     let struct_name = structure.name().camel_case();
     let ffi_struct_name = format!("{}::ffi::{}", config.ffi_name, struct_name);
 
     f.newline()?;
-    f.writeln(&format!("impl {struct_name}"))?;
-    blocked(f, |f| {
-        f.writeln(&format!("pub(crate) fn to_jni(&self, _cache: &crate::JCache, _env: &jni::JNIEnv, value: &{ffi_struct_name}) -> jni::sys::jobject"))?;
-        blocked(f, |f| {
-            f.writeln("// automatically free all local references except for the struct itself which is returned")?;
-            f.writeln("// upper bound on the number of references in the local frame is the number of fields + 1 for struct itself")?;
+    f.writeln(&format!("impl {struct_name}<'_> {{"))?;
+    indented(f, |f| {
+        f.writeln(&format!("pub(crate) fn to_jni<'local>(_env: &mut jni::Env<'local>, value: &{ffi_struct_name}) -> jni::errors::Result<{struct_name}<'local>> {{"))?;
+        indented(f, |f| {
+            f.writeln("// free the references to the field values when they've been set")?;
             f.writeln(&format!(
-                "_env.with_local_frame({}, || {{",
+                "_env.with_local_frame_returning_local::<_, {struct_name}, jni::errors::Error>({}, |_env| {{",
                 structure.fields.len() + 1
             ))?;
             indented(f, |f| {
-                f.writeln("let obj = _env.alloc_object(&self._class).unwrap();")?;
+                f.writeln(&format!(
+                    "let obj = crate::util::alloc::<{struct_name}>(_env)?;"
+                ))?;
                 for field in structure.fields() {
-                    let field_name = format!("value.{}", field.name);
-                    let conversion = field
-                        .field_type
-                        .maybe_convert(&field_name)
-                        .unwrap_or(field_name);
-                    f.writeln(&format!(
-                        "_env.set_field_unchecked(obj, self.{}, {}.into()).unwrap();",
-                        field.name, conversion,
-                    ))?;
+                    let value = format!("value.{}", field.name);
+                    let arg = match field.field_type.maybe_convert(&value) {
+                        Some(converted) => {
+                            f.writeln(&format!("let {} = {converted};", field.name))?;
+                            format!("&{}", field.name)
+                        }
+                        None if field.field_type.sig_type().is_primitive() => value,
+                        None => format!("&{value}"),
+                    };
+                    f.writeln(&format!("obj.set_{}(_env, {arg})?;", field.name))?;
                 }
-
                 f.writeln("Ok(obj)")
             })?;
-            f.writeln("}).unwrap().into_inner()")
-        })
-    })
-}
-
-fn generate_struct_fields<T>(
-    f: &mut dyn Printer,
-    structure: &Handle<Struct<T, Validated>>,
-) -> FormattingResult<()>
-where
-    T: StructFieldType,
-{
-    let struct_name = structure.name().camel_case();
-
-    f.newline()?;
-    f.writeln(&format!("pub struct {struct_name}"))?;
-    blocked(f, |f| {
-        f.writeln("_class: jni::objects::GlobalRef,")?;
-        for field in structure.fields() {
-            f.writeln(&format!("{}: jni::objects::JFieldID<'static>,", field.name))?;
-        }
-        Ok(())
-    })
-}
-
-fn generate_struct_init<T>(
-    f: &mut dyn Printer,
-    structure: &Handle<Struct<T, Validated>>,
-    config: &JniBindgenConfig,
-) -> FormattingResult<()>
-where
-    T: StructFieldType + JniTypeId,
-{
-    let lib_path = config.java_signature_path(&structure.declaration.inner.settings.name);
-    let struct_name = structure.name().camel_case();
-    let struct_sig = format!("\"L{lib_path}/{struct_name};\"");
-
-    f.newline()?;
-    f.writeln(&format!("impl {struct_name}"))?;
-    blocked(f, |f| {
-        f.writeln("pub fn init(env: &jni::JNIEnv) -> Self")?;
-        blocked(f, |f| {
-            f.writeln(&format!(
-                "let class = env.find_class({struct_sig}).expect(\"Unable to find {struct_name}\");"
-            ))?;
-            for field in structure.fields() {
-                f.writeln(&format!("let {field_snake} = env.get_field_id(class, \"{field_mixed}\", \"{field_sig}\").map(|mid| mid.into_inner().into()).expect(\"Unable to find field {field_mixed}\");", field_snake=field.name, field_mixed=field.name.mixed_case(), field_sig=field.field_type.jni_type_id().as_string(&lib_path)))?;
-            }
-            f.writeln("Self")?;
-            blocked(f, |f| {
-                f.writeln("_class: env.new_global_ref(class).unwrap(),")?;
-                for field in structure.fields() {
-                    f.writeln(&format!("{},", field.name))?;
-                }
-                Ok(())
-            })
-        })
-    })
+            f.writeln("})")
+        })?;
+        f.writeln("}")
+    })?;
+    f.writeln("}")
 }

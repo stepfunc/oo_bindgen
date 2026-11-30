@@ -17,7 +17,7 @@ impl GuardType for BasicType {
 
 impl GuardType for StringType {
     fn guard_type(&self) -> Option<String> {
-        Some("jni::strings::JavaStr<'a, 'a>".to_string())
+        Some("jni::strings::JNIString".to_string())
     }
 
     fn guard_transform(&self, _expr: &str) -> Option<String> {
@@ -40,7 +40,7 @@ where
     T: StructFieldType,
 {
     fn guard_type(&self) -> Option<String> {
-        Some(format!("{}Guard<'a>", self.name().camel_case()))
+        Some(format!("{}Guard", self.name().camel_case()))
     }
 
     fn guard_transform(&self, expr: &str) -> Option<String> {

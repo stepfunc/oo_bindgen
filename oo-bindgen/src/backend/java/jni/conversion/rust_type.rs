@@ -86,12 +86,3 @@ impl RustType for CallbackReturnValue {
         }
     }
 }
-
-impl RustType for OptionalReturnType<CallbackReturnValue, Validated> {
-    fn get_rust_type(&self, ffi_name: &str) -> String {
-        match self.get_value() {
-            None => "()".to_string(),
-            Some(x) => x.get_rust_type(ffi_name),
-        }
-    }
-}

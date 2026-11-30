@@ -7,7 +7,7 @@ pub type BindResult<T> = Result<T, BindingError>;
 
 #[derive(Debug)]
 pub struct BindingError {
-    inner: BindingErrorVariant,
+    pub(crate) inner: BindingErrorVariant,
 }
 
 impl From<BindingErrorVariant> for BindingError {
@@ -124,6 +124,25 @@ pub(crate) enum BindingErrorVariant {
         interface_name: Name,
         callback_name: Name,
     },
+    #[error(
+        "Callback '{}' of interface '{}' returns a value but has no fallback; declare one with fallback_on_failure() or returns_with_default()",
+        callback_name,
+        interface_name
+    )]
+    CallbackWithoutFallback {
+        interface_name: Name,
+        callback_name: Name,
+    },
+    #[error(
+        "Fallback of callback '{}' must have the callback's return type, declared beforehand",
+        callback_name
+    )]
+    CallbackFallbackTypeMismatch { callback_name: Name },
+    #[error(
+        "Callback '{}' already has a fallback or a default return value",
+        callback_name
+    )]
+    CallbackFallbackAlreadyDefined { callback_name: Name },
     #[error(
         "Symbol '{}' is reserved and cannot be used as a callback argument name",
         name

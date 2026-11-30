@@ -106,6 +106,7 @@ pub struct CallbackFunctionBuilder<'a> {
     functional_transform: FunctionalTransform,
     return_type: OptionalReturnType<CallbackReturnValue, Unvalidated>,
     default_implementation: Option<DefaultCallbackReturnValue>,
+    fallback: Option<DefaultCallbackReturnValue>,
     arguments: Vec<Arg<CallbackArgument, Unvalidated>>,
     doc: Doc<Unvalidated>,
 }
@@ -118,6 +119,7 @@ impl<'a> CallbackFunctionBuilder<'a> {
             functional_transform: FunctionalTransform::No,
             return_type: OptionalReturnType::new(),
             default_implementation: None,
+            fallback: None,
             arguments: Vec::new(),
             doc,
         }
@@ -202,17 +204,146 @@ impl<'a> CallbackFunctionBuilder<'a> {
         Ok(self)
     }
 
+    /// Declare the value that a backend returns to native code when the user's implementation
+    /// of this callback fails, e.g. by throwing an exception.
+    ///
+    /// Must be called after the return type is declared with [Self::returns], and the value must
+    /// have that type. Unlike [Self::returns_with_default], this does not give the callback a
+    /// default implementation, so users must still implement it.
+    ///
+    /// Every callback that returns a value needs either a fallback or a default from
+    /// [Self::returns_with_default], which also serves as its fallback.
+    pub fn fallback_on_failure<T: Into<DefaultCallbackReturnValue>>(
+        mut self,
+        value: T,
+    ) -> BindResult<Self> {
+        if self.fallback.is_some() || self.default_implementation.is_some() {
+            return Err(BindingErrorVariant::CallbackFallbackAlreadyDefined {
+                callback_name: self.name,
+            }
+            .into());
+        }
+
+        let value: DefaultCallbackReturnValue = value.into();
+        if value.get_callback_return_value().as_ref() != self.return_type.get_value() {
+            return Err(BindingErrorVariant::CallbackFallbackTypeMismatch {
+                callback_name: self.name,
+            }
+            .into());
+        }
+
+        self.fallback = Some(value);
+        Ok(self)
+    }
+
     pub fn end_callback(mut self) -> BindResult<InterfaceBuilder<'a>> {
+        let fallback = match (self.return_type.get_value(), self.fallback) {
+            (None, _) => DefaultCallbackReturnValue::Void,
+            (Some(_), Some(fallback)) => fallback,
+            (Some(_), None) => match &self.default_implementation {
+                Some(default) => default.clone(),
+                None => {
+                    return Err(BindingErrorVariant::CallbackWithoutFallback {
+                        interface_name: self.builder.name,
+                        callback_name: self.name,
+                    }
+                    .into())
+                }
+            },
+        };
+
         let cb = CallbackFunction {
             name: self.name,
             functional_transform: self.functional_transform,
             return_type: self.return_type,
             default_implementation: self.default_implementation,
+            fallback,
             arguments: self.arguments,
             doc: self.doc,
         };
 
         self.builder.callbacks.push(cb);
         Ok(self.builder)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::*;
+
+    fn library() -> LibraryBuilder {
+        let info = LibraryInfo {
+            description: String::new(),
+            project_url: String::new(),
+            repository: String::new(),
+            license_name: String::new(),
+            license_description: Vec::new(),
+            license_path: PathBuf::new(),
+            developers: Vec::new(),
+            logo_png: &[],
+        };
+        let settings = LibrarySettings::create(
+            "foo",
+            "foo",
+            ClassSettings::default(),
+            IteratorSettings::default(),
+            CollectionSettings::default(),
+            FutureSettings::default(),
+            InterfaceSettings::default(),
+        )
+        .unwrap();
+        LibraryBuilder::new(Version::new(1, 0, 0), info, settings)
+    }
+
+    fn callback(lib: &mut LibraryBuilder) -> CallbackFunctionBuilder<'_> {
+        lib.define_interface("listener", "listener")
+            .unwrap()
+            .begin_callback("on_value", "value callback")
+            .unwrap()
+            .returns(Primitive::U32, "value")
+            .unwrap()
+    }
+
+    #[test]
+    fn rejects_a_value_returning_callback_without_fallback() {
+        let mut lib = library();
+        let err = callback(&mut lib).end_callback().err().unwrap();
+        assert!(matches!(
+            err.inner,
+            BindingErrorVariant::CallbackWithoutFallback { .. }
+        ));
+    }
+
+    #[test]
+    fn rejects_a_fallback_of_another_type() {
+        let mut lib = library();
+        let err = callback(&mut lib)
+            .fallback_on_failure(PrimitiveValue::S32(0))
+            .err()
+            .unwrap();
+        assert!(matches!(
+            err.inner,
+            BindingErrorVariant::CallbackFallbackTypeMismatch { .. }
+        ));
+    }
+
+    #[test]
+    fn uses_the_default_return_value_as_fallback() {
+        let mut lib = library();
+        let interface = lib
+            .define_interface("listener", "listener")
+            .unwrap()
+            .begin_callback("on_value", "value callback")
+            .unwrap()
+            .returns_with_default(PrimitiveValue::U32(42), "value")
+            .unwrap()
+            .end_callback()
+            .unwrap();
+        assert!(matches!(
+            interface.callbacks[0].fallback,
+            DefaultCallbackReturnValue::Basic(BasicValue::Primitive(PrimitiveValue::U32(42)))
+        ));
     }
 }

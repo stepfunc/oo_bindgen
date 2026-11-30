@@ -23,10 +23,12 @@ pub fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
         )?
         .param("value", Primitive::U32, "Value")?
         .returns(Primitive::U32, "Some value")?
+        .fallback_on_failure(PrimitiveValue::U32(u32::MAX))?
         .end_callback()?
         .begin_callback("on_duration", "On duration callback")?
         .param("value", DurationType::Milliseconds, "Value")?
         .returns(DurationType::Milliseconds, "Some value")?
+        .fallback_on_failure(DurationValue::Milliseconds(0))?
         .end_callback()?
         .begin_callback("on_names", "Callback with a struct of names")?
         .param("names", names.clone(), "Some names")?

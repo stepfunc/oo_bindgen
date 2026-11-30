@@ -98,6 +98,7 @@ pub fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
         )?
         .param("value", handle.clone(), "Universal struct to modify")?
         .returns(handle.clone(), "Universal struct to return")?
+        .fallback_on_failure(handle.zero_parameter_initializer("init")?)?
         .end_callback()?
         .build_sync()?;
 

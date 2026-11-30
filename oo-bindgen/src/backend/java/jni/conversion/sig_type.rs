@@ -106,6 +106,19 @@ impl<'a> TypeMap<'a> {
     }
 }
 
+/// implement `JniSigType` for an enum whose variants each hold a type that implements it
+macro_rules! forward_sig_type {
+    ($t:ty: $($variant:ident),+) => {
+        impl JniSigType for $t {
+            fn sig_type(&self) -> SigType {
+                match self {
+                    $(Self::$variant(x) => x.sig_type(),)+
+                }
+            }
+        }
+    };
+}
+
 pub(crate) trait JniSigType {
     fn sig_type(&self) -> SigType;
 }
@@ -172,15 +185,7 @@ where
     }
 }
 
-impl JniSigType for BasicType {
-    fn sig_type(&self) -> SigType {
-        match self {
-            BasicType::Primitive(x) => x.sig_type(),
-            BasicType::Duration(x) => x.sig_type(),
-            BasicType::Enum(x) => x.sig_type(),
-        }
-    }
-}
+forward_sig_type!(BasicType: Primitive, Duration, Enum);
 
 impl JniSigType for StringType {
     fn sig_type(&self) -> SigType {
@@ -258,93 +263,18 @@ impl JniSigType for PrimitiveRef {
     }
 }
 
-impl JniSigType for FunctionArgument {
-    fn sig_type(&self) -> SigType {
-        match self {
-            Self::Basic(x) => x.sig_type(),
-            Self::String(x) => x.sig_type(),
-            Self::Collection(x) => x.sig_type(),
-            Self::Struct(x) => x.sig_type(),
-            Self::StructRef(x) => x.sig_type(),
-            Self::ClassRef(x) => x.sig_type(),
-            Self::Interface(x) => x.sig_type(),
-        }
-    }
-}
+forward_sig_type!(FunctionArgument: Basic, String, Collection, Struct, StructRef, ClassRef, Interface);
 
-impl JniSigType for FunctionReturnValue {
-    fn sig_type(&self) -> SigType {
-        match self {
-            Self::Basic(x) => x.sig_type(),
-            Self::PrimitiveRef(x) => x.sig_type(),
-            Self::String(x) => x.sig_type(),
-            Self::ClassRef(x) => x.sig_type(),
-            Self::Struct(x) => x.sig_type(),
-            Self::StructRef(x) => x.sig_type(),
-        }
-    }
-}
+forward_sig_type!(FunctionReturnValue: Basic, PrimitiveRef, String, ClassRef, Struct, StructRef);
 
-impl JniSigType for CallbackArgument {
-    fn sig_type(&self) -> SigType {
-        match self {
-            Self::Basic(x) => x.sig_type(),
-            Self::String(x) => x.sig_type(),
-            Self::Iterator(x) => x.sig_type(),
-            Self::Class(x) => x.sig_type(),
-            Self::Struct(x) => x.sig_type(),
-        }
-    }
-}
+forward_sig_type!(CallbackArgument: Basic, String, Iterator, Class, Struct);
 
-impl JniSigType for CallbackReturnValue {
-    fn sig_type(&self) -> SigType {
-        match self {
-            Self::Basic(x) => x.sig_type(),
-            Self::Struct(x) => x.sig_type(),
-        }
-    }
-}
+forward_sig_type!(CallbackReturnValue: Basic, Struct);
 
-impl JniSigType for FunctionArgStructField {
-    fn sig_type(&self) -> SigType {
-        match self {
-            Self::Basic(x) => x.sig_type(),
-            Self::String(x) => x.sig_type(),
-            Self::Interface(x) => x.sig_type(),
-            Self::Struct(x) => x.sig_type(),
-        }
-    }
-}
+forward_sig_type!(FunctionArgStructField: Basic, String, Interface, Struct);
 
-impl JniSigType for FunctionReturnStructField {
-    fn sig_type(&self) -> SigType {
-        match self {
-            Self::Basic(x) => x.sig_type(),
-            Self::ClassRef(x) => x.sig_type(),
-            Self::Iterator(x) => x.sig_type(),
-            Self::Struct(x) => x.sig_type(),
-        }
-    }
-}
+forward_sig_type!(FunctionReturnStructField: Basic, ClassRef, Iterator, Struct);
 
-impl JniSigType for CallbackArgStructField {
-    fn sig_type(&self) -> SigType {
-        match self {
-            Self::Basic(x) => x.sig_type(),
-            Self::Iterator(x) => x.sig_type(),
-            Self::Struct(x) => x.sig_type(),
-            Self::String(x) => x.sig_type(),
-        }
-    }
-}
+forward_sig_type!(CallbackArgStructField: Basic, Iterator, Struct, String);
 
-impl JniSigType for UniversalStructField {
-    fn sig_type(&self) -> SigType {
-        match self {
-            Self::Basic(x) => x.sig_type(),
-            Self::Struct(x) => x.sig_type(),
-            Self::String(x) => x.sig_type(),
-        }
-    }
-}
+forward_sig_type!(UniversalStructField: Basic, Struct, String);

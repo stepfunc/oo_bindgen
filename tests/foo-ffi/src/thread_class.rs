@@ -26,18 +26,12 @@ pub struct ThreadClass {
     join_handle: Option<JoinHandle<()>>,
 }
 
-impl ThreadClass {
-    fn stop(&mut self) {
+impl Drop for ThreadClass {
+    fn drop(&mut self) {
         let _ = self.tx.send(Message::Stop);
         if let Some(x) = self.join_handle.take() {
             let _ = x.join();
         }
-    }
-}
-
-impl Drop for ThreadClass {
-    fn drop(&mut self) {
-        self.stop();
     }
 }
 
@@ -101,11 +95,6 @@ pub(crate) unsafe fn thread_class_destroy(instance: *mut ThreadClass) {
     if !instance.is_null() {
         drop(Box::from_raw(instance));
     }
-}
-
-pub(crate) unsafe fn thread_class_stop(instance: *mut ThreadClass) {
-    let instance = instance.as_mut().unwrap();
-    instance.stop();
 }
 
 pub(crate) unsafe fn thread_class_update(instance: *mut ThreadClass, value: u32) {

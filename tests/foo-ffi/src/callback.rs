@@ -56,11 +56,6 @@ pub unsafe fn callback_source_set_interface(
     cb_source.set(cb);
 }
 
-pub unsafe fn callback_source_stop(cb_source: *mut CallbackSource) {
-    let cb_source = cb_source.as_mut().unwrap();
-    cb_source.callback = None;
-}
-
 pub unsafe fn callback_source_set_value(cb_source: *mut CallbackSource, value: u32) -> u32 {
     let cb_source = cb_source.as_mut().unwrap();
     cb_source.set_value(value)

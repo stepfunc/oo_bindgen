@@ -83,11 +83,6 @@ pub fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
         .doc("Next time {class:thread_class.add()} is called, fail it with this error")?
         .build()?;
 
-    let stop = lib
-        .define_method("stop", thread_class.clone())?
-        .doc("Stop the Rust thread and wait for it to exit. Calls after this one do nothing.")?
-        .build()?;
-
     let drop_next_add = lib
         .define_method("drop_next_add", thread_class.clone())?
         .doc("Next time {class:thread_class.add()} is called, the callback promise will just get dropped")?
@@ -119,7 +114,6 @@ pub fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
         .method(execute)?
         .method(queue_error)?
         .method(drop_next_add)?
-        .method(stop)?
         .async_method(add_async)?
         .custom_destroy("shutdown")?
         .doc("A class that manipulations integers on a Rust thread")?

@@ -8,6 +8,8 @@ use jni::refs::{LoaderContext, Reference};
 use jni::strings::{JNIStr, JNIString};
 use jni::{Env, JavaVM};
 
+use crate::java::{ArrayList, List};
+
 /// Implementation of `JNI_OnLoad`
 ///
 /// Looks up every bound class, method and field with the class loader of `native_functions`.
@@ -85,6 +87,79 @@ pub(crate) fn string_to_jni<'local>(
     // safety: the native library returns a valid C string
     let value = unsafe { std::ffi::CStr::from_ptr(value) };
     JString::from_str(env, value.to_string_lossy())
+}
+
+/// Convert a native iterator into a Java list, converting each item before advancing
+pub(crate) fn to_list<'local, I, T>(
+    env: &mut Env<'local>,
+    iter: *mut I,
+    next: unsafe extern "C" fn(*mut I) -> *const T,
+    convert: impl for<'a> Fn(&mut Env<'a>, &T) -> Result<JObject<'a>>,
+) -> Result<List<'local>> {
+    let list = ArrayList::new(env)?;
+    // safety: the native library passes a valid iterator, whose item is valid until the next call
+    while let Some(item) = unsafe { next(iter).as_ref() } {
+        env.with_local_frame(1, |env| -> Result<()> {
+            let item = convert(env, item)?;
+            list.add(env, &item)?;
+            Ok(())
+        })?;
+    }
+    Ok(list.into())
+}
+
+/// How the native library creates a collection
+pub(crate) enum Create<T> {
+    Empty(unsafe extern "C" fn() -> *mut T),
+    WithReserve(unsafe extern "C" fn(u32) -> *mut T),
+}
+
+/// A native collection built from a Java list, which is destroyed when dropped
+pub(crate) struct NativeCollection<T> {
+    inner: *mut T,
+    destroy: unsafe extern "C" fn(*mut T),
+}
+
+impl<T> std::ops::Deref for NativeCollection<T> {
+    type Target = *mut T;
+
+    fn deref(&self) -> &Self::Target {
+        &self.inner
+    }
+}
+
+impl<T> Drop for NativeCollection<T> {
+    fn drop(&mut self) {
+        // safety: the collection was created by the native library and is no longer used
+        unsafe { (self.destroy)(self.inner) }
+    }
+}
+
+/// Build a native collection from a Java list, with `add` converting each item and adding it
+pub(crate) fn from_list<T>(
+    env: &mut Env,
+    list: &List,
+    create: Create<T>,
+    add: impl for<'a> Fn(&mut Env<'a>, *mut T, JObject<'a>) -> Result<()>,
+    destroy: unsafe extern "C" fn(*mut T),
+) -> Result<NativeCollection<T>> {
+    // safety: the native library's functions to create a collection have no preconditions
+    let inner = match create {
+        Create::Empty(create) => unsafe { create() },
+        Create::WithReserve(create) => {
+            let size = list.size(env)?;
+            unsafe { create(size as u32) }
+        }
+    };
+    let collection = NativeCollection { inner, destroy };
+    let it = list.iterator(env)?;
+    while it.has_next(env)? {
+        env.with_local_frame(1, |env| -> Result<()> {
+            let item = it.next(env)?;
+            add(env, collection.inner, item)
+        })?;
+    }
+    Ok(collection)
 }
 
 /// Create the context of a native interface: a global reference to the Java implementation

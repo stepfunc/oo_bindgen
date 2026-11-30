@@ -122,10 +122,10 @@ impl ConvertibleToRust for BasicType {
 
 impl ConvertibleToRust for CollectionHandle {
     fn to_rust(&self, expr: &str) -> Option<String> {
-        // create the helper guard object that allocates and fills the native collection from the list
+        // the guard of the native collection, filled from the list
         Some(format!(
-            "crate::collections::{}::new(_env, &{expr})?",
-            self.collection_class.name.camel_case(),
+            "crate::collections::{}(_env, &{expr})?",
+            self.collection_class.name,
         ))
     }
 

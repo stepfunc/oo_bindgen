@@ -78,7 +78,7 @@ pub fn generate_jni(path: &Path, lib: &Library, config: &JniBindgenConfig) -> Fo
     })?;
     module("collections", &mut f, |f| {
         for col in lib.collections() {
-            write_collection_guard(f, config, col)?;
+            write_collection_conversion(f, config, col)?;
         }
         Ok(())
     })?;
@@ -104,122 +104,79 @@ fn write_iterator_conversion(
 ) -> FormattingResult<()> {
     f.newline()?;
     f.writeln(&format!(
-        "pub(crate) fn {}<'local>(_env: &mut jni::Env<'local>, iter: {}) -> jni::errors::Result<crate::java::List<'local>> {{",
+        "pub(crate) fn {}<'local>(_env: &mut jni::Env<'local>, _iter: {}) -> jni::errors::Result<crate::java::List<'local>> {{",
         iter.name(),
         iter.iter_class.get_rust_type(config.ffi_name)
     ))?;
+    // list items are objects
+    let converted = match &iter.item_type {
+        IteratorItemType::Primitive(x) => x.convert_to_object("*_item"),
+        IteratorItemType::Struct(x) => format!("{}::to_jni(_env, _item)?", x.sig_type().rust()),
+    };
     indented(f, |f| {
-        f.writeln("let list = crate::java::ArrayList::new(_env)?;")?;
         f.writeln(&format!(
-            "while let Some(next) = unsafe {{ {}::ffi::{}_{}(iter).as_ref() }} {{",
-            config.ffi_name, iter.iter_class.settings.c_ffi_prefix, iter.next_function.name
-        ))?;
-        indented(f, |f| {
-            f.writeln("_env.with_local_frame(1, |_env| -> jni::errors::Result<()> {")?;
-            indented(f, |f| {
-                f.writeln(&format!("let next = {};", iter.item_type.convert("*next")))?;
-                f.writeln("list.add(_env, &next)?;")?;
-                f.writeln("Ok(())")
-            })?;
-            f.writeln("})?;")
-        })?;
-        f.writeln("}")?;
-        f.writeln("Ok(list.into())")
+            "crate::util::to_list(_env, _iter, {}::ffi::{}_{}, |_env, _item| Ok({converted}.into()))",
+            config.ffi_name, iter.iter_class.settings.c_ffi_prefix, iter.next_function.name,
+        ))
     })?;
     f.writeln("}")
 }
 
-/// guard that builds the native collection from a Java list
-fn write_collection_guard(
+/// build the native collection from a Java list
+fn write_collection_conversion(
     f: &mut dyn Printer,
     config: &JniBindgenConfig,
     col: &Handle<Collection<Validated>>,
 ) -> FormattingResult<()> {
-    let collection_name = col.collection_class.name.camel_case();
-    let c_ffi_prefix = col.collection_class.settings.c_ffi_prefix.clone();
-    let native_type = format!("*mut {}::{}", config.ffi_name, collection_name);
+    let ffi = format!(
+        "{}::ffi::{}",
+        config.ffi_name, col.collection_class.settings.c_ffi_prefix
+    );
+    let create = if col.has_reserve {
+        "WithReserve"
+    } else {
+        "Empty"
+    };
+    // list items are objects
+    let (item_type, converted) = match &col.item_type {
+        FunctionArgument::Basic(BasicType::Primitive(x)) => {
+            (x.boxed_sig_type(), Some("_item.unbox(_env)?".to_string()))
+        }
+        x => (x.sig_type(), x.to_rust("_item")),
+    };
 
     f.newline()?;
-    f.writeln("/// Guard that builds the native collection from a Java list")?;
-    f.writeln(&format!("pub(crate) struct {collection_name} {{"))?;
-    indented(f, |f| f.writeln(&format!("inner: {native_type},")))?;
-    f.writeln("}")?;
-
-    f.newline()?;
-    f.writeln(&format!("impl std::ops::Deref for {collection_name} {{"))?;
+    f.writeln(&format!(
+        "pub(crate) fn {}(_env: &mut jni::Env, _list: &crate::java::List) -> jni::errors::Result<crate::util::NativeCollection<{}::{}>> {{",
+        col.collection_class.name,
+        config.ffi_name,
+        col.collection_class.name.camel_case()
+    ))?;
     indented(f, |f| {
-        f.writeln(&format!("type Target = {native_type};"))?;
-        f.newline()?;
-        f.writeln("fn deref(&self) -> &Self::Target {")?;
-        indented(f, |f| f.writeln("&self.inner"))?;
-        f.writeln("}")
-    })?;
-    f.writeln("}")?;
-
-    f.newline()?;
-    f.writeln(&format!("impl {collection_name} {{"))?;
-    indented(f, |f| {
-        f.writeln("pub(crate) fn new(_env: &mut jni::Env, list: &crate::java::List) -> jni::errors::Result<Self> {")?;
+        f.writeln(&format!(
+            "let _create = crate::util::Create::{create}({ffi}_{});",
+            col.create_func.name
+        ))?;
+        f.writeln("crate::util::from_list(_env, _list, _create, |_env, _collection, _item| {")?;
         indented(f, |f| {
-            let size = if col.has_reserve {
-                f.writeln("let size = list.size(_env)? as u32;")?;
-                "size"
-            } else {
-                ""
-            };
             f.writeln(&format!(
-                "let col = Self {{ inner: unsafe {{ {}::ffi::{}_{}({}) }} }};",
-                config.ffi_name, c_ffi_prefix, col.create_func.name, size
+                "let _item = _env.cast_local::<{}>(_item)?;",
+                item_type.rust_path()
             ))?;
-            f.writeln("let it = list.iterator(_env)?;")?;
-            f.writeln("while it.has_next(_env)? {")?;
-            indented(f, |f| {
-                f.writeln("_env.with_local_frame(1, |_env| -> jni::errors::Result<()> {")?;
-                indented(f, |f| {
-                    // list items are objects
-                    let item_type = match &col.item_type {
-                        FunctionArgument::Basic(BasicType::Primitive(x)) => x.boxed_sig_type(),
-                        x => x.sig_type(),
-                    };
-                    f.writeln("let next = it.next(_env)?;")?;
-                    f.writeln(&format!(
-                        "let next = _env.cast_local::<{}>(next)?;",
-                        item_type.rust_path()
-                    ))?;
-                    if let Some(converted) = col.item_type.to_rust_from_object("next") {
-                        f.writeln(&format!("let next = {converted};"))?;
-                    }
-                    let arg = col
-                        .item_type
-                        .call_site("next")
-                        .unwrap_or_else(|| "next".to_string());
-                    f.writeln(&format!(
-                        "unsafe {{ {}::ffi::{}_{}(col.inner, {}) }};",
-                        config.ffi_name, c_ffi_prefix, col.add_func.name, arg
-                    ))?;
-                    f.writeln("Ok(())")
-                })?;
-                f.writeln("})?;")
-            })?;
-            f.writeln("}")?;
-            f.writeln("Ok(col)")
-        })?;
-        f.writeln("}")
-    })?;
-    f.writeln("}")?;
-
-    f.newline()?;
-    f.writeln("/// Destroy the native collection on drop")?;
-    f.writeln(&format!("impl Drop for {collection_name} {{"))?;
-    indented(f, |f| {
-        f.writeln("fn drop(&mut self) {")?;
-        indented(f, |f| {
+            if let Some(converted) = converted {
+                f.writeln(&format!("let _item = {converted};"))?;
+            }
+            let arg = col
+                .item_type
+                .call_site("_item")
+                .unwrap_or_else(|| "_item".to_string());
             f.writeln(&format!(
-                "unsafe {{ {}::ffi::{}_{}(self.inner) }}",
-                config.ffi_name, c_ffi_prefix, col.delete_func.name
-            ))
+                "unsafe {{ {ffi}_{}(_collection, {arg}) }};",
+                col.add_func.name
+            ))?;
+            f.writeln("Ok(())")
         })?;
-        f.writeln("}")
+        f.writeln(&format!("}}, {ffi}_{})", col.delete_func.name))
     })?;
     f.writeln("}")
 }

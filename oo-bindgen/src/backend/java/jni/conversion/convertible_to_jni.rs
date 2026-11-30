@@ -209,16 +209,6 @@ impl MaybeConvertibleToJni for FunctionReturnValue {
     }
 }
 
-impl ConvertibleToJni for IteratorItemType {
-    fn convert(&self, expr: &str) -> String {
-        match self {
-            IteratorItemType::Struct(x) => x.convert(expr),
-            // list items are objects
-            IteratorItemType::Primitive(x) => x.convert_to_object(expr),
-        }
-    }
-}
-
 impl MaybeConvertibleToJni for CallbackReturnValue {
     fn maybe_convert(&self, expr: &str) -> Option<String> {
         match self {

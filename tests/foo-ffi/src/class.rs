@@ -105,7 +105,8 @@ pub unsafe fn arg_destroyed_during_call(
 /// Lives apart from the instance, which the collector may destroy while the result is converted
 pub struct DestructionProbe {
     flag: Arc<AtomicBool>,
-    collector: crate::ffi::Collector,
+    // dropped once it has run, so the leaked probe doesn't keep the binding's callback alive
+    collector: Option<crate::ffi::Collector>,
     value: u8,
     done: bool,
 }
@@ -116,7 +117,7 @@ pub unsafe fn test_class_destroyed_during_conversion(
 ) -> crate::ffi::ProbeResult {
     let probe = Box::new(DestructionProbe {
         flag: observed_flag(testclass),
-        collector,
+        collector: Some(collector),
         value: 0,
         done: false,
     });
@@ -132,7 +133,9 @@ pub unsafe fn destruction_probe_next(probe: *mut DestructionProbe) -> *const u8 
         return std::ptr::null();
     }
     probe.done = true;
-    probe.collector.collect();
+    if let Some(collector) = probe.collector.take() {
+        collector.collect();
+    }
     probe.value = u8::from(probe.flag.load(Ordering::SeqCst));
     &probe.value
 }

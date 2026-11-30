@@ -21,11 +21,6 @@ pub(crate) enum Access {
     GetSet,
 }
 
-pub(crate) struct Param<'a> {
-    pub(crate) name: &'a str,
-    pub(crate) sig: SigType,
-}
-
 impl<'a> Binding<'a> {
     /// bind a Java class; `package` resolves the classes of library types it uses
     pub(crate) fn new(rust: &str, java: &str, package: &'a str) -> Self {
@@ -52,7 +47,7 @@ impl<'a> Binding<'a> {
         self.instance_of.push(rust);
     }
 
-    pub(crate) fn constructor(&mut self, name: &str, params: Vec<Param>) {
+    pub(crate) fn constructor(&mut self, name: &str, params: Vec<SigType>) {
         let sig = self.params(params);
         self.constructors.push(format!("fn {name}({sig}),"));
     }
@@ -61,7 +56,7 @@ impl<'a> Binding<'a> {
         &mut self,
         rust: &str,
         java: &str,
-        params: Vec<Param>,
+        params: Vec<SigType>,
         returns: Option<SigType>,
     ) {
         self.method_or_static("", rust, java, params, returns)
@@ -71,7 +66,7 @@ impl<'a> Binding<'a> {
         &mut self,
         rust: &str,
         java: &str,
-        params: Vec<Param>,
+        params: Vec<SigType>,
         returns: Option<SigType>,
     ) {
         self.method_or_static("static ", rust, java, params, returns)
@@ -82,7 +77,7 @@ impl<'a> Binding<'a> {
         qualifier: &str,
         rust: &str,
         java: &str,
-        params: Vec<Param>,
+        params: Vec<SigType>,
         returns: Option<SigType>,
     ) {
         let params = self.params(params);
@@ -122,10 +117,11 @@ impl<'a> Binding<'a> {
         ));
     }
 
-    fn params(&mut self, params: Vec<Param>) -> String {
+    /// parameters are positional, so their names can't collide with the macro's own identifiers
+    fn params(&mut self, params: Vec<SigType>) -> String {
         params
             .into_iter()
-            .map(|p| format!("{}: {}", p.name, self.types.add(&p.sig)))
+            .map(|p| self.types.add(&p))
             .collect::<Vec<_>>()
             .join(", ")
     }
@@ -154,7 +150,10 @@ impl Bindings {
         f.newline()?;
         f.writeln("jni::bind_java_type! {")?;
         indented(f, |f| {
-            f.writeln(&format!("pub(crate) {} => \"{}\",", binding.rust, binding.java))?;
+            f.writeln(&format!(
+                "pub(crate) {} => \"{}\",",
+                binding.rust, binding.java
+            ))?;
             binding.types.write(f)?;
             if !binding.instance_of.is_empty() {
                 f.writeln(&format!(

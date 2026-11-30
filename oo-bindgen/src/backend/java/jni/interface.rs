@@ -1,4 +1,4 @@
-use crate::backend::java::jni::binding::{Binding, Bindings, Param};
+use crate::backend::java::jni::binding::{Binding, Bindings};
 use crate::backend::java::jni::conversion::*;
 use crate::backend::java::jni::JniBindgenConfig;
 use crate::backend::*;
@@ -25,10 +25,7 @@ pub(crate) fn generate(
                 callback
                     .arguments
                     .iter()
-                    .map(|arg| Param {
-                        name: arg.name.as_ref(),
-                        sig: arg.arg_type.sig_type(),
-                    })
+                    .map(|arg| arg.arg_type.sig_type())
                     .collect(),
                 callback.return_type.get_value().map(|x| x.sig_type()),
             );

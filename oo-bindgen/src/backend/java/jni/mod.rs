@@ -257,7 +257,8 @@ fn write_native_method(
     let params = handle
         .arguments
         .iter()
-        .map(|param| format!("{}: {}", param.name, types.add(&param.arg_type.sig_type())))
+        // positional, so that names can't collide with the macro's own identifiers
+        .map(|param| types.add(&param.arg_type.sig_type()))
         .collect::<Vec<_>>()
         .join(", ");
     let returns = match handle.return_type.get_value() {

@@ -1,4 +1,4 @@
-use crate::backend::java::jni::binding::{Binding, Bindings, Param};
+use crate::backend::java::jni::binding::{Binding, Bindings};
 use crate::backend::java::jni::conversion::{JniSigType, SigType};
 use crate::backend::*;
 use crate::model::Library;
@@ -14,13 +14,7 @@ pub(crate) fn generate(
 
         let mut binding = Binding::library(&error.exception_name, package);
         binding.instance_of(SigType::Builtin("JThrowable"));
-        binding.constructor(
-            "new",
-            vec![Param {
-                name: "error",
-                sig: error.inner.sig_type(),
-            }],
-        );
+        binding.constructor("new", vec![error.inner.sig_type()]);
         bindings.write(f, "exceptions", binding)?;
 
         f.newline()?;

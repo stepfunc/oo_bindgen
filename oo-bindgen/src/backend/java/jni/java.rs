@@ -1,4 +1,4 @@
-use crate::backend::java::jni::binding::{Binding, Bindings, Param};
+use crate::backend::java::jni::binding::{Binding, Bindings};
 use crate::backend::java::jni::conversion::{JniSigType, SigType};
 use crate::backend::*;
 use crate::model::{DurationType, Primitive};
@@ -28,7 +28,7 @@ pub(crate) fn generate(f: &mut dyn Printer, bindings: &mut Bindings) -> Formatti
         duration.static_method(
             rust,
             java,
-            vec![param("value", "jlong")],
+            vec![param("jlong")],
             Some(DurationType::Milliseconds.sig_type()),
         );
     }
@@ -66,10 +66,7 @@ pub(crate) fn generate(f: &mut dyn Printer, bindings: &mut Bindings) -> Formatti
     array_list.method(
         "add",
         "add",
-        vec![Param {
-            name: "item",
-            sig: SigType::Builtin("JObject"),
-        }],
+        vec![SigType::Builtin("JObject")],
         Some(SigType::Primitive("jboolean")),
     );
     bindings.write(f, MODULE, array_list)?;
@@ -80,11 +77,8 @@ pub(crate) fn generate(f: &mut dyn Printer, bindings: &mut Bindings) -> Formatti
     Ok(())
 }
 
-fn param(name: &'static str, primitive: &'static str) -> Param<'static> {
-    Param {
-        name,
-        sig: SigType::Primitive(primitive),
-    }
+fn param(primitive: &'static str) -> SigType {
+    SigType::Primitive(primitive)
 }
 
 const LIST: SigType = SigType::Java {
@@ -133,7 +127,7 @@ fn write_boxed(
     binding.static_method(
         "value_of",
         "valueOf",
-        vec![param("value", of_type)],
+        vec![param(of_type)],
         Some(primitive.boxed_sig_type()),
     );
     binding.method(

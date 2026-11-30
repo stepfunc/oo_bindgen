@@ -1,4 +1,4 @@
-use crate::backend::java::jni::binding::{Access, Binding, Bindings, Param};
+use crate::backend::java::jni::binding::{Access, Binding, Bindings};
 use crate::backend::java::jni::conversion::SigType;
 use crate::backend::java::jni::JniBindgenConfig;
 use crate::backend::*;
@@ -17,13 +17,7 @@ pub(crate) fn generate(
 
         // a Java class holds its native instance in a `long` field named `self`
         let mut binding = Binding::library(class.name(), package);
-        binding.constructor(
-            "new",
-            vec![Param {
-                name: "pointer",
-                sig: SigType::Primitive("jlong"),
-            }],
-        );
+        binding.constructor("new", vec![SigType::Primitive("jlong")]);
         binding.field("pointer", "self", SigType::Primitive("jlong"), Access::Get);
         bindings.write(f, "classes", binding)?;
 

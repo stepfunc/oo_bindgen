@@ -114,10 +114,45 @@ pub fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
         .returns(handle, "return value")?
         .build_static("invoke")?;
 
+    let echo_name_collision = define_name_collision(lib)?;
+
     lib.define_static_class("universal_interface_tests")?
         .doc("test methods for universal interface")?
         .static_method(invoke)?
+        .static_method(echo_name_collision)?
         .build()?;
 
     Ok(())
+}
+
+/// names that backends could also use for their own identifiers
+fn define_name_collision(lib: &mut LibraryBuilder) -> BackTraced<StaticMethod<Unvalidated>> {
+    let name_collision = lib.declare_universal_struct("name_collision")?;
+    let name_collision = lib
+        .define_universal_struct(name_collision)?
+        .doc("Struct whose field names could collide with generated identifiers")?
+        .add("value", Primitive::U32, "first value")?
+        .add("obj", Primitive::U32, "second value")?
+        .end_fields()?
+        .build()?;
+
+    let listener = lib
+        .define_interface(
+            "name_collision_listener",
+            "Interface whose parameter names could collide with generated identifiers",
+        )?
+        .begin_callback("on_value", "receives a value")?
+        .param("env", name_collision.clone(), "value")?
+        .end_callback()?
+        .build_sync()?;
+
+    let echo = lib
+        .define_function("echo_name_collision")?
+        .doc("Passes its argument to the listener and returns it")?
+        .param("env", name_collision.clone(), "value to return")?
+        .param("listener", listener, "receives the argument")?
+        .returns(name_collision, "the argument")?
+        .build_static("echo_name_collision")?;
+
+    Ok(echo)
 }

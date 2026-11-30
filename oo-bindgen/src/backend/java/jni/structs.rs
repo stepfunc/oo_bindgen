@@ -144,7 +144,7 @@ where
     f.newline()?;
     f.writeln(&format!("impl {struct_name}<'_> {{"))?;
     indented(f, |f| {
-        f.writeln(&format!("pub(crate) fn to_jni<'local>(_env: &mut jni::Env<'local>, value: &{ffi_struct_name}) -> jni::errors::Result<{struct_name}<'local>> {{"))?;
+        f.writeln(&format!("pub(crate) fn to_jni<'local>(_env: &mut jni::Env<'local>, _value: &{ffi_struct_name}) -> jni::errors::Result<{struct_name}<'local>> {{"))?;
         indented(f, |f| {
             f.writeln("// free the references to the field values when they've been set")?;
             f.writeln(&format!(
@@ -153,10 +153,10 @@ where
             ))?;
             indented(f, |f| {
                 f.writeln(&format!(
-                    "let obj = crate::util::alloc::<{struct_name}>(_env)?;"
+                    "let _obj = crate::util::alloc::<{struct_name}>(_env)?;"
                 ))?;
                 for field in structure.fields() {
-                    let value = format!("value.{}", field.name);
+                    let value = format!("_value.{}", field.name);
                     let arg = match field.field_type.maybe_convert(&value) {
                         Some(converted) => {
                             f.writeln(&format!("let {} = {converted};", field.name))?;
@@ -165,9 +165,9 @@ where
                         None if field.field_type.sig_type().is_primitive() => value,
                         None => format!("&{value}"),
                     };
-                    f.writeln(&format!("obj.set_{}(_env, {arg})?;", field.name))?;
+                    f.writeln(&format!("_obj.set_{}(_env, {arg})?;", field.name))?;
                 }
-                f.writeln("Ok(obj)")
+                f.writeln("Ok(_obj)")
             })?;
             f.writeln("})")
         })?;

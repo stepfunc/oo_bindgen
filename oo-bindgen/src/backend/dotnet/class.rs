@@ -22,36 +22,37 @@ pub(crate) fn generate(
         f.writeln(&format!("public sealed class {classname}"))?;
 
         blocked(f, |f| {
-            f.writeln("internal readonly IntPtr self;")?;
-            if class.destructor.is_some() {
-                f.writeln("private bool disposed = false;")?;
-            }
+            f.writeln("internal readonly OoBindgenHandle self;")?;
             f.newline()?;
 
-            f.writeln(&format!("internal {classname}(IntPtr self)"))?;
+            f.writeln(&format!("internal {classname}(OoBindgenHandle self)"))?;
             blocked(f, |f| f.writeln("this.self = self;"))?;
             f.newline()?;
 
+            // adopting the pointer first means the handle frees it even if creating the wrapper fails
             f.writeln(&format!(
                 "internal static {classname} FromNative(IntPtr self)"
             ))?;
             blocked(f, |f| {
-                f.writeln(&format!("{classname} result = null;"))?;
-                f.writeln("if (self != IntPtr.Zero)")?;
-                blocked(f, |f| {
-                    f.writeln(&format!("result = new {classname}(self);"))
-                })?;
-                f.writeln("return result;")
+                f.writeln("return FromNative(new OoBindgenHandle(self));")
             })?;
+            f.newline()?;
+
+            f.writeln(&format!(
+                "internal static {classname} FromNative(OoBindgenHandle self)"
+            ))?;
+            blocked(f, |f| {
+                f.writeln(&format!(
+                    "return self.IsInvalid ? null : new {classname}(self);"
+                ))
+            })?;
+            f.newline()?;
+
+            generate_native_handle(f, class.destructor.as_ref())?;
             f.newline()?;
 
             if let Some(constructor) = &class.constructor {
                 generate_constructor(f, &classname, constructor)?;
-                f.newline()?;
-            }
-
-            if let Some(destructor) = &class.destructor {
-                generate_destructor(f, &classname, destructor)?;
                 f.newline()?;
             }
 
@@ -156,35 +157,44 @@ fn generate_constructor(
     })
 }
 
-fn generate_destructor(
+/// The handle P/Invoke marshals for this class. The marshaller holds a reference to it for the
+/// length of each call, and the runtime releases it once, after any ordinary finalizer, by calling
+/// the destructor. A class without one, such as a pointer borrowed for the length of a callback,
+/// doesn't own its pointer, so it registers no finalizer at all.
+fn generate_native_handle(
     f: &mut dyn Printer,
-    classname: &str,
-    destructor: &ClassDestructor<Validated>,
+    destructor: Option<&ClassDestructor<Validated>>,
 ) -> FormattingResult<()> {
-    // Finalizer
-    documentation(f, |f| {
-        f.writeln("<summary>")?;
-        f.write("Finalizer")?;
-        f.write("</summary>")
-    })?;
-    f.writeln(&format!("~{classname}()"))?;
-    blocked(f, |f| f.writeln("Dispose(false);"))?;
-
-    f.newline()?;
-
-    // The IDisposable implementation
-    f.writeln("private void Dispose(bool disposing)")?;
+    // no schema name can contain "oo_bindgen", and the base type is qualified so a schema class
+    // named `safe_handle` can't shadow it
+    f.writeln(
+        "internal sealed class OoBindgenHandle : global::System.Runtime.InteropServices.SafeHandle",
+    )?;
+    let owns_handle = destructor.is_some();
     blocked(f, |f| {
-        f.writeln("if (this.disposed)")?;
-        f.writeln("    return;")?;
-        f.newline()?;
+        // the marshaller creates the handle for a returned pointer through this constructor
         f.writeln(&format!(
-            "{}.{}(this.self);",
-            NATIVE_FUNCTIONS_CLASSNAME,
-            destructor.function.name.camel_case()
+            "public OoBindgenHandle() : base(global::System.IntPtr.Zero, {owns_handle}) {{}}"
         ))?;
         f.newline()?;
-        f.writeln("this.disposed = true;")
+        f.writeln(&format!(
+            "internal OoBindgenHandle(IntPtr self) : base(IntPtr.Zero, {owns_handle})"
+        ))?;
+        blocked(f, |f| f.writeln("SetHandle(self);"))?;
+        f.newline()?;
+        f.writeln("public override bool IsInvalid => handle == IntPtr.Zero;")?;
+        f.newline()?;
+        f.writeln("protected override bool ReleaseHandle()")?;
+        blocked(f, |f| {
+            if let Some(destructor) = destructor {
+                f.writeln(&format!(
+                    "{}.{}(handle);",
+                    NATIVE_FUNCTIONS_CLASSNAME,
+                    destructor.function.name.camel_case()
+                ))?;
+            }
+            f.writeln("return true;")
+        })
     })
 }
 

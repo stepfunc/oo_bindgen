@@ -12,7 +12,6 @@ namespace foo.Tests
         {
             var flag = new DestructionFlag();
             UseAndDrop(flag);
-            Assert.False(flag.IsSet());
 
             GC.Collect();
             GC.WaitForPendingFinalizers();

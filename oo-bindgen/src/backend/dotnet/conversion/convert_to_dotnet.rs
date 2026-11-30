@@ -4,6 +4,12 @@ use crate::model::*;
 pub(crate) trait ConvertToDotNet {
     /// optional conversion from native type to .NET type
     fn convert_to_dotnet(&self, from: &str) -> Option<String>;
+
+    /// True if converting adopts an owned class pointer, which must happen before any conversion
+    /// that could throw
+    fn adopts_class(&self) -> bool {
+        false
+    }
 }
 
 impl ConvertToDotNet for DurationType {
@@ -128,6 +134,18 @@ impl ConvertToDotNet for FunctionReturnStructField {
             Self::ClassRef(x) => x.convert_to_dotnet(from),
             Self::Struct(x) => x.convert_to_dotnet(from),
             Self::Iterator(x) => x.convert_to_dotnet(from),
+        }
+    }
+
+    fn adopts_class(&self) -> bool {
+        match self {
+            Self::ClassRef(_) => true,
+            // a nested struct that holds a class is converted early too. It runs its whole
+            // conversion, so a throw inside it can still leave a later sibling's class unadopted
+            Self::Struct(UniversalOr::Specific(x)) => {
+                x.fields().any(|field| field.field_type.adopts_class())
+            }
+            Self::Struct(UniversalOr::Universal(_)) | Self::Basic(_) | Self::Iterator(_) => false,
         }
     }
 }

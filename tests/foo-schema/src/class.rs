@@ -3,6 +3,30 @@ use oo_bindgen::model::*;
 pub fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
     let destruction_flag = define_destruction_flag(lib)?;
 
+    let collector = lib
+        .define_interface(
+            "collector",
+            "Runs the garbage collector while native code is running",
+        )?
+        .begin_callback("collect", "Collect garbage and run pending cleanup")?
+        .end_callback()?
+        // owned by native code, so a probe can run it after the call that received it returns
+        .build_async()?;
+
+    // u8 rather than bool: the JNI generator can't convert an iterator of bool
+    let probe_iterator = lib.define_iterator("destruction_probe", Primitive::U8)?;
+    let probe_result = lib.declare_function_return_struct("probe_result")?;
+    let probe_result = lib
+        .define_function_return_struct(probe_result)?
+        .add(
+            "destroyed",
+            probe_iterator,
+            "One value, read while the result is converted: 1 if the instance was destroyed by then, 0 if not",
+        )?
+        .doc("Result whose conversion calls back into native code")?
+        .end_fields()?
+        .build()?;
+
     // Declare the class
     let test_class = lib.declare_class("test_class")?;
 
@@ -38,11 +62,43 @@ pub fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
         .define_method("observe_destruction", test_class.clone())?
         .param(
             "flag",
-            destruction_flag,
+            destruction_flag.clone(),
             "Flag to set when this instance is destroyed",
         )?
         .doc("Set {param:flag} when this instance is destroyed, so a test can observe when that happens")?
         .build()?;
+
+    let destroyed_during_call = lib
+        .define_method("destroyed_during_call", test_class.clone())?
+        .param("collector", collector.clone(), "Run while this method is running")?
+        .returns(
+            Primitive::Bool,
+            "True if this instance was destroyed while the collector ran",
+        )?
+        .doc("Run {param:collector}, then report whether this instance was destroyed. Requires {class:test_class.observe_destruction()}.")?
+        .build()?;
+
+    let destroyed_during_conversion = lib
+        .define_method("destroyed_during_conversion", test_class.clone())?
+        .param(
+            "collector",
+            collector.clone(),
+            "Run while the result is converted",
+        )?
+        .returns(probe_result, "Result whose conversion runs the collector")?
+        .doc("Return a result whose conversion runs {param:collector}, then reports whether this instance was destroyed. Requires {class:test_class.observe_destruction()}.")?
+        .build()?;
+
+    let arg_destroyed_during_call = lib
+        .define_function("arg_destroyed_during_call")?
+        .param("instance", test_class.clone(), "Instance to observe")?
+        .param("collector", collector, "Run while this function is running")?
+        .returns(
+            Primitive::Bool,
+            "True if the instance was destroyed while the collector ran",
+        )?
+        .doc("Run {param:collector}, then report whether {param:instance} was destroyed. Requires {class:test_class.observe_destruction()}.")?
+        .build_static("arg_destroyed_during_call")?;
 
     let construction_counter = lib
         .define_function("construction_counter")?
@@ -58,6 +114,9 @@ pub fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
         .method(get_value)?
         .method(increment_value)?
         .method(observe_destruction)?
+        .method(destroyed_during_call)?
+        .method(destroyed_during_conversion)?
+        .static_method(arg_destroyed_during_call)?
         .static_method(construction_counter)?
         .doc("A test class")?
         .build()?;

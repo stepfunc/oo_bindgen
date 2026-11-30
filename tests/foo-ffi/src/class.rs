@@ -73,3 +73,69 @@ pub unsafe fn destruction_flag_is_set(flag: *mut DestructionFlag) -> bool {
     let flag = flag.as_ref().unwrap();
     flag.0.load(Ordering::SeqCst)
 }
+
+/// Clones the observed flag, ending the borrow of the instance before running code that may
+/// destroy it
+unsafe fn observed_flag(testclass: *mut TestClass) -> Arc<AtomicBool> {
+    let testclass = testclass.as_ref().unwrap();
+    testclass
+        .destroyed
+        .clone()
+        .expect("observe_destruction() wasn't called")
+}
+
+pub unsafe fn test_class_destroyed_during_call(
+    testclass: *mut TestClass,
+    collector: crate::ffi::Collector,
+) -> bool {
+    let flag = observed_flag(testclass);
+    collector.collect();
+    flag.load(Ordering::SeqCst)
+}
+
+pub unsafe fn arg_destroyed_during_call(
+    instance: *mut TestClass,
+    collector: crate::ffi::Collector,
+) -> bool {
+    let flag = observed_flag(instance);
+    collector.collect();
+    flag.load(Ordering::SeqCst)
+}
+
+/// Lives apart from the instance, which the collector may destroy while the result is converted
+pub struct DestructionProbe {
+    flag: Arc<AtomicBool>,
+    // dropped once it has run, so the leaked probe doesn't keep the binding's callback alive
+    collector: Option<crate::ffi::Collector>,
+    value: u8,
+    done: bool,
+}
+
+pub unsafe fn test_class_destroyed_during_conversion(
+    testclass: *mut TestClass,
+    collector: crate::ffi::Collector,
+) -> crate::ffi::ProbeResult {
+    let probe = Box::new(DestructionProbe {
+        flag: observed_flag(testclass),
+        collector: Some(collector),
+        value: 0,
+        done: false,
+    });
+    // leaked: a caller can keep the iterator past this call, and a collector can request another
+    // probe while this one is in use, so each keeps its own storage; tests create a handful
+    let destroyed: *mut DestructionProbe = Box::leak(probe);
+    crate::ffi::ProbeResult { destroyed }
+}
+
+pub unsafe fn destruction_probe_next(probe: *mut DestructionProbe) -> *const u8 {
+    let probe = probe.as_mut().unwrap();
+    if probe.done {
+        return std::ptr::null();
+    }
+    probe.done = true;
+    if let Some(collector) = probe.collector.take() {
+        collector.collect();
+    }
+    probe.value = u8::from(probe.flag.load(Ordering::SeqCst));
+    &probe.value
+}

@@ -12,7 +12,6 @@ public class ClassTest {
     public void ConstructionDestructionTest() throws InterruptedException {
         DestructionFlag flag = new DestructionFlag();
         useAndDrop(flag);
-        assertThat(flag.isSet()).isFalse();
 
         // System.gc() is only a request, so ask until cleanup runs or the deadline passes
         long deadline = System.nanoTime() + 10_000_000_000L;

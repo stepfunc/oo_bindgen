@@ -364,11 +364,23 @@ pub(crate) fn generate(
                 f.write(")")?;
 
                 blocked(f, |f| {
-                    f.writeln(&format!(
-                        "var _handle = GCHandle.FromIntPtr({ctx_variable_name});"
-                    ))?;
-                    f.writeln(&format!("var _impl = ({interface_name})_handle.Target;"))?;
-                    call_dotnet_function(f, cb, "return ")
+                    // an exception that unwinds into native code terminates the process
+                    f.writeln("try")?;
+                    blocked(f, |f| {
+                        f.writeln(&format!(
+                            "var _handle = GCHandle.FromIntPtr({ctx_variable_name});"
+                        ))?;
+                        f.writeln(&format!("var _impl = ({interface_name})_handle.Target;"))?;
+                        call_dotnet_function(f, cb, "return ")
+                    })?;
+                    f.writeln("catch (Exception _ex)")?;
+                    blocked(f, |f| {
+                        f.writeln(&format!(
+                            "Console.Error.WriteLine($\"C# callback {interface_name}.{} failed: {{_ex}}\");",
+                            cb.name.camel_case()
+                        ))?;
+                        write_fallback_return(f, interface.name(), cb)
+                    })
                 })?;
 
                 f.newline()?;
@@ -403,6 +415,34 @@ pub(crate) fn generate(
             })
         })
     })
+}
+
+/// return the callback's fallback, converted to its native type, from a native adapter method
+fn write_fallback_return(
+    f: &mut dyn Printer,
+    interface: &Name,
+    cb: &CallbackFunction<Validated>,
+) -> FormattingResult<()> {
+    let return_type = match cb.return_type.get_value() {
+        None => return Ok(()),
+        Some(x) => x,
+    };
+    let value = cb.fallback.try_get_constant_return_value().ok_or_else(|| {
+        format!(
+            "callback {}.{} returns a value but has no fallback",
+            interface.camel_case(),
+            cb.name.camel_case()
+        )
+    })?;
+    // a typed variable lets constants like 255 convert implicitly to the return type
+    f.writeln(&format!(
+        "{} _fallback = {value};",
+        return_type.get_dotnet_type()
+    ))?;
+    let native = return_type
+        .convert_to_native("_fallback")
+        .unwrap_or_else(|| "_fallback".to_string());
+    f.writeln(&format!("return {native};"))
 }
 
 pub(crate) fn generate_interface_implementation(

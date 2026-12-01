@@ -52,4 +52,35 @@ public class CollectionTest {
         assertThatThrownBy(() -> StringCollectionTestMethods.getSizeWithReserve(strings))
                 .isInstanceOf(RuntimeException.class);
     }
+
+    @Test
+    public void ExceptionFromIteratorPropagates() {
+        // the generated Java checks the items for null with a first iterator, then native code
+        // converts them with a second one, which fails on its second item
+        List<String> strings = new AbstractList<String>() {
+            private int iterators = 0;
+            public String get(int index) { return "Hello"; }
+            public int size() { return 2; }
+            public Iterator<String> iterator() {
+                iterators++;
+                if (iterators == 1) {
+                    return Arrays.asList("Hello", "World!").iterator();
+                }
+                return new Iterator<String>() {
+                    private int returned = 0;
+                    public boolean hasNext() { return returned < 2; }
+                    public String next() {
+                        if (returned++ == 1) {
+                            throw new IllegalStateException("iterator fails");
+                        }
+                        return "Hello";
+                    }
+                };
+            }
+        };
+
+        // rather than ending the list at the failure, giving the native library one item
+        assertThatThrownBy(() -> StringCollectionTestMethods.getSize(strings))
+                .isInstanceOf(IllegalStateException.class);
+    }
 }

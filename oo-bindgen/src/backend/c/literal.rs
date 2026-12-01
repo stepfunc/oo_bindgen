@@ -23,7 +23,7 @@ pub(crate) fn cpp_primitive(value: &PrimitiveValue) -> String {
     }
 }
 
-fn number(value: &NumberValue, float: fn(f64, &str, &str) -> String) -> String {
+fn number(value: &NumberValue, float: fn(f64, &str, &str, &str) -> String) -> String {
     match *value {
         NumberValue::U8(x) => x.to_string(),
         NumberValue::S8(x) => x.to_string(),
@@ -36,37 +36,38 @@ fn number(value: &NumberValue, float: fn(f64, &str, &str) -> String) -> String {
         NumberValue::U64(x) => format!("{x}ull"),
         NumberValue::S64(i64::MIN) => "INT64_MIN".to_string(),
         NumberValue::S64(x) => format!("{x}ll"),
-        NumberValue::Float(x) => float(f64::from(x), "float", "f"),
-        NumberValue::Double(x) => float(x, "double", ""),
+        // formatted at their own width, since a widened f32 like 12.34 prints as 12.34000015258789
+        NumberValue::Float(x) => float(f64::from(x), &format!("{x:?}"), "float", "f"),
+        NumberValue::Double(x) => float(x, &format!("{x:?}"), "double", ""),
     }
 }
 
 /// C has only the `<math.h>` macros, which are floats that convert to double unchanged
-fn c_float(x: f64, _ty: &str, suffix: &str) -> String {
+fn c_float(x: f64, debug: &str, _ty: &str, suffix: &str) -> String {
     if x.is_nan() {
         "NAN".to_string()
     } else if x.is_infinite() {
         let sign = if x < 0.0 { "-" } else { "" };
         format!("{sign}INFINITY")
     } else {
-        finite_float(x, suffix)
+        finite_float(debug, suffix)
     }
 }
 
 /// C++ uses `std::numeric_limits`, since some MSVC versions warn about the `<math.h>` macros
-fn cpp_float(x: f64, ty: &str, suffix: &str) -> String {
+fn cpp_float(x: f64, debug: &str, ty: &str, suffix: &str) -> String {
     if x.is_nan() {
         format!("std::numeric_limits<{ty}>::quiet_NaN()")
     } else if x.is_infinite() {
         let sign = if x < 0.0 { "-" } else { "" };
         format!("{sign}std::numeric_limits<{ty}>::infinity()")
     } else {
-        finite_float(x, suffix)
+        finite_float(debug, suffix)
     }
 }
 
-fn finite_float(x: f64, suffix: &str) -> String {
+fn finite_float(debug: &str, suffix: &str) -> String {
     // Debug keeps an exponent and a decimal point, while Display spells 1e300 as an integer
     // and 1.0 as 1, which a suffix turns into an invalid literal
-    format!("{x:?}{suffix}")
+    format!("{debug}{suffix}")
 }

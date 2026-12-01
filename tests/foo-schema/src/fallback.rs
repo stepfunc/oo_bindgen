@@ -110,6 +110,8 @@ fn define_struct(lib: &mut LibraryBuilder, e: EnumHandle) -> BackTraced<Universa
     let max = Name::create("max")?;
     let choice = Name::create("choice")?;
     let flag = Name::create("flag")?;
+    let millis = Name::create("millis")?;
+    let small = Name::create("small")?;
 
     let outer = lib.declare_universal_struct("fallback_struct")?;
     let outer = lib
@@ -123,6 +125,12 @@ fn define_struct(lib: &mut LibraryBuilder, e: EnumHandle) -> BackTraced<Universa
         .add(max.clone(), Primitive::U64, "maximum")?
         .add(choice.clone(), e, "nonzero enum")?
         .add(flag.clone(), Primitive::Bool, "true")?
+        .add(
+            millis.clone(),
+            DurationType::Milliseconds,
+            "duration in milliseconds",
+        )?
+        .add(small.clone(), Primitive::S8, "negative byte")?
         .end_fields()?
         .begin_initializer("init", InitializerType::Normal, "ordinary values")?
         .default_struct(&inner_field)?
@@ -133,12 +141,16 @@ fn define_struct(lib: &mut LibraryBuilder, e: EnumHandle) -> BackTraced<Universa
         .default(&max, NumberValue::U64(0))?
         .default_variant(&choice, "zero")?
         .default(&flag, false)?
+        .default(&millis, Duration::from_millis(0))?
+        .default(&small, NumberValue::S8(0))?
         .end_initializer()?
         .begin_initializer(
             "special",
             InitializerType::Static,
             "values that std::chrono, TimeSpan or a literal can't represent, set in reverse order",
         )?
+        .default(&small, NumberValue::S8(-1))?
+        .default(&millis, Duration::from_millis(1_000_000_000_000_000))?
         .default(&flag, true)?
         .default_variant(&choice, "nonzero")?
         .default(&max, NumberValue::U64(u64::MAX))?

@@ -42,12 +42,13 @@ fn number_value(value: &NumberValue) -> String {
         NumberValue::S32(x) => format!("{x}i32"),
         NumberValue::U64(x) => format!("{x}u64"),
         NumberValue::S64(x) => format!("{x}i64"),
-        NumberValue::Float(x) => float_value(f64::from(*x), "f32"),
-        NumberValue::Double(x) => float_value(*x, "f64"),
+        // formatted at their own width, since a widened f32 like 12.34 prints as 12.34000015258789
+        NumberValue::Float(x) => float_value(f64::from(*x), &format!("{x:?}"), "f32"),
+        NumberValue::Double(x) => float_value(*x, &format!("{x:?}"), "f64"),
     }
 }
 
-fn float_value(x: f64, ty: &str) -> String {
+fn float_value(x: f64, debug: &str, ty: &str) -> String {
     if x.is_nan() {
         format!("{ty}::NAN")
     } else if x.is_infinite() {
@@ -55,7 +56,7 @@ fn float_value(x: f64, ty: &str) -> String {
         format!("{ty}::{sign}INFINITY")
     } else {
         // `{:?}` keeps the sign of negative zero and always has a decimal point
-        format!("{x:?}{ty}")
+        format!("{debug}{ty}")
     }
 }
 
@@ -95,9 +96,10 @@ fn default_value(value: &ValidatedDefaultValue, ffi_name: &str) -> FormattingRes
                 None => Err(format!("{variant} is not a variant of {}", handle.name).into()),
             }
         }
-        ValidatedDefaultValue::String(x) => Ok(format!(
-            "concat!({x:?}, \"\\0\").as_ptr().cast::<std::os::raw::c_char>()"
-        )),
+        // the model rejects callbacks that return a struct with a string
+        ValidatedDefaultValue::String(_) => {
+            Err("a callback's fallback can't contain a string".into())
+        }
         ValidatedDefaultValue::DefaultStruct(StructType::Universal(handle), _, name) => {
             match handle.initializers.iter().find(|x| &x.name == name) {
                 Some(initializer) => struct_value(handle, initializer, ffi_name),

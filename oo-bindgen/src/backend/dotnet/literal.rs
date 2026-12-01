@@ -18,8 +18,9 @@ pub(crate) fn number_literal(value: &NumberValue) -> String {
         NumberValue::S32(x) => x.to_string(),
         NumberValue::U64(x) => x.to_string(),
         NumberValue::S64(x) => x.to_string(),
-        NumberValue::Float(x) => float_literal(f64::from(x), "float", "F"),
-        NumberValue::Double(x) => float_literal(x, "double", "D"),
+        // formatted at their own width, since a widened f32 like 12.34 prints as 12.34000015258789
+        NumberValue::Float(x) => float_literal(f64::from(x), &format!("{x:?}"), "float", "F"),
+        NumberValue::Double(x) => float_literal(x, &format!("{x:?}"), "double", "D"),
     }
 }
 
@@ -39,7 +40,7 @@ pub(crate) fn duration_literal(unit: DurationType, count: impl Display) -> Strin
     }
 }
 
-fn float_literal(x: f64, ty: &str, suffix: &str) -> String {
+fn float_literal(x: f64, debug: &str, ty: &str, suffix: &str) -> String {
     if x.is_nan() {
         format!("{ty}.NaN")
     } else if x.is_infinite() {
@@ -48,6 +49,6 @@ fn float_literal(x: f64, ty: &str, suffix: &str) -> String {
     } else {
         // Debug keeps an exponent rather than spelling 1e300 as an integer, and the suffix
         // keeps a fraction like 1.5 from being a double that doesn't convert to float
-        format!("{x:?}{suffix}")
+        format!("{debug}{suffix}")
     }
 }

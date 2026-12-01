@@ -28,6 +28,8 @@ pub(crate) fn check_fallback_values(cb: crate::ffi::FallbackValues) -> u32 {
         field(|x| x.max == u64::MAX),
         s.as_ref().map(|x| x.choice) == Some(nonzero),
         field(|x| x.flag),
+        field(|x| x.millis() == std::time::Duration::from_millis(1_000_000_000_000_000)),
+        field(|x| x.small == -1),
     ];
     let mut mask = 0;
     for (i, ok) in checks.iter().enumerate() {

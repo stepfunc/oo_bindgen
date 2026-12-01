@@ -22,6 +22,13 @@ pub(crate) fn generate_c_header(lib: &Library, path: &Path) -> FormattingResult<
     f.writeln("#pragma once")?;
     f.newline()?;
 
+    // standard headers can't be included inside the `extern "C"` block, where C++'s <math.h>
+    // would declare its overloads and templates with C linkage
+    f.writeln("#include <math.h>")?;
+    f.writeln("#include <stdbool.h>")?;
+    f.writeln("#include <stdint.h>")?;
+    f.newline()?;
+
     // C++ guard
     cpp_guard(&mut f, |f| {
         f.newline()?;
@@ -43,12 +50,6 @@ pub(crate) fn generate_c_header(lib: &Library, path: &Path) -> FormattingResult<
             "#define {}_VERSION_STRING \"{}\"",
             uppercase_name, lib.version
         ))?;
-        f.newline()?;
-
-        // Standard includes needed
-        f.writeln("#include <math.h>")?;
-        f.writeln("#include <stdbool.h>")?;
-        f.writeln("#include <stdint.h>")?;
         f.newline()?;
 
         doxygen(f, |f| {

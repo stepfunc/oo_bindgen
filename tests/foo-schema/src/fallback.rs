@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use oo_bindgen::model::*;
 
 /// fallbacks that a backend could render as code that doesn't compile or as another value
@@ -8,6 +10,7 @@ pub fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
         .push("nonzero", "not zero, so a zeroed fallback is wrong")?
         .doc("Enum whose fallback has a nonzero value")?
         .build()?;
+    let fallback_struct = define_struct(lib, e.clone())?;
     let iface = lib
         .define_interface(
             "fallback_values",
@@ -59,13 +62,17 @@ pub fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
         .begin_callback("get_default_u64", "default u64")?
         .returns_with_default(PrimitiveValue::U64(u64::MAX), "v")?
         .end_callback()?
+        .begin_callback("get_struct", "struct")?
+        .returns(fallback_struct.clone(), "v")?
+        .fallback_on_failure(fallback_struct.zero_parameter_initializer("special")?)?
+        .end_callback()?
         .build_sync()?;
     let f = lib
         .define_function("check_fallback_values")?
         .param("cb", iface, "cb")?
         .returns(
             Primitive::U32,
-            "bitmask of the callbacks that returned something other than their fallback",
+            "bitmask of the values that differ from their fallback",
         )?
         .doc("Calls every callback and checks that it returns its fallback")?
         .build_static("check")?;
@@ -74,4 +81,73 @@ pub fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
         .static_method(f)?
         .build()?;
     Ok(())
+}
+
+/// a struct whose fallback is a static initializer, distinct from its normal one, that sets the
+/// fields in another order than they're declared, to values the host types can't all represent
+fn define_struct(lib: &mut LibraryBuilder, e: EnumHandle) -> BackTraced<UniversalStructHandle> {
+    let value = Name::create("value")?;
+    let inner = lib.declare_universal_struct("fallback_inner")?;
+    let inner = lib
+        .define_universal_struct(inner)?
+        .doc("Struct nested in {struct:fallback_struct}")?
+        .add(value.clone(), Primitive::S32, "value")?
+        .end_fields()?
+        .begin_initializer(
+            "init",
+            InitializerType::Normal,
+            "nonzero, so a zeroed struct is wrong",
+        )?
+        .default(&value, NumberValue::S32(7))?
+        .end_initializer()?
+        .build()?;
+
+    let inner_field = Name::create("inner")?;
+    let delay = Name::create("delay")?;
+    let nan = Name::create("nan")?;
+    let neg_inf = Name::create("neg_inf")?;
+    let min = Name::create("min")?;
+    let max = Name::create("max")?;
+    let choice = Name::create("choice")?;
+    let flag = Name::create("flag")?;
+
+    let outer = lib.declare_universal_struct("fallback_struct")?;
+    let outer = lib
+        .define_universal_struct(outer)?
+        .doc("Struct whose fallback is hard to render in each language")?
+        .add(inner_field.clone(), inner, "nested struct")?
+        .add(delay.clone(), DurationType::Seconds, "duration")?
+        .add(nan.clone(), Primitive::Float, "NaN")?
+        .add(neg_inf.clone(), Primitive::Double, "negative infinity")?
+        .add(min.clone(), Primitive::S64, "minimum")?
+        .add(max.clone(), Primitive::U64, "maximum")?
+        .add(choice.clone(), e, "nonzero enum")?
+        .add(flag.clone(), Primitive::Bool, "true")?
+        .end_fields()?
+        .begin_initializer("init", InitializerType::Normal, "ordinary values")?
+        .default_struct(&inner_field)?
+        .default(&delay, Duration::from_secs(0))?
+        .default(&nan, NumberValue::Float(0.0))?
+        .default(&neg_inf, NumberValue::Double(0.0))?
+        .default(&min, NumberValue::S64(0))?
+        .default(&max, NumberValue::U64(0))?
+        .default_variant(&choice, "zero")?
+        .default(&flag, false)?
+        .end_initializer()?
+        .begin_initializer(
+            "special",
+            InitializerType::Static,
+            "values that std::chrono, TimeSpan or a literal can't represent, set in reverse order",
+        )?
+        .default(&flag, true)?
+        .default_variant(&choice, "nonzero")?
+        .default(&max, NumberValue::U64(u64::MAX))?
+        .default(&min, NumberValue::S64(i64::MIN))?
+        .default(&neg_inf, NumberValue::Double(f64::NEG_INFINITY))?
+        .default(&nan, NumberValue::Float(f32::NAN))?
+        .default(&delay, Duration::from_secs(1_000_000_000_000))?
+        .default_struct(&inner_field)?
+        .end_initializer()?
+        .build()?;
+    Ok(outer)
 }

@@ -6,6 +6,7 @@ import io.stepfunc.foo.DefaultInterfaceTest;
 import io.stepfunc.foo.DefaultedInterface;
 import io.stepfunc.foo.FallbackChecker;
 import io.stepfunc.foo.FallbackEnum;
+import io.stepfunc.foo.FallbackStruct;
 import io.stepfunc.foo.FallbackValues;
 import io.stepfunc.foo.Names;
 import io.stepfunc.foo.WrappedNumber;
@@ -108,11 +109,13 @@ class CallbackFailureTest {
         @Override public FallbackEnum getEnum() { throw fail(); }
         @Override public double getDefaultNan() { throw fail(); }
         @Override public ULong getDefaultU64() { throw fail(); }
+        @Override public FallbackStruct getStruct() { throw fail(); }
     }
 
     @Test
     void fallbacksReachNativeCodeUnchanged() {
-        // e.g. durations that java.time.Duration can't represent, NaN and the integer extremes
+        // e.g. durations that java.time.Duration can't represent, NaN and the integer extremes,
+        // alone and in a struct
         assertThat(FallbackChecker.check(new FailingFallbackValues())).isEqualTo(uint(0));
     }
 }

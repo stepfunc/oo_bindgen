@@ -96,11 +96,13 @@ public:
     foo::FallbackEnum get_enum() override { fail(); }
     double get_default_nan() override { fail(); }
     uint64_t get_default_u64() override { fail(); }
+    foo::FallbackStruct get_struct() override { fail(); }
 };
 
 static void fallbacks_reach_native_code_unchanged()
 {
-    // e.g. durations that std::chrono can't represent, NaN and the integer extremes
+    // e.g. durations that std::chrono can't represent, NaN and the integer extremes, alone
+    // and in a struct
     FailingFallbackValues instance;
     const auto wrong = foo::FallbackChecker::check(instance);
     assert(wrong == 0);

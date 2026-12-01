@@ -215,17 +215,19 @@ impl<'a> CallbackFunctionBuilder<'a> {
     /// Declare the value that a backend returns to native code when the user's implementation
     /// of this callback fails, e.g. by throwing an exception.
     ///
-    /// Must be called after the return type is declared with [Self::returns], and the value must
-    /// have that type. Unlike [Self::returns_with_default], this does not give the callback a
-    /// default implementation, so users must still implement it.
+    /// Must be called after the return type is declared with [Self::returns] or
+    /// [Self::returns_with_default], and the value must have that type. It doesn't give the
+    /// callback a default implementation, so without [Self::returns_with_default] users must
+    /// still implement it.
     ///
-    /// Every callback that returns a value needs either a fallback or a default from
-    /// [Self::returns_with_default], which also serves as its fallback.
+    /// Every callback that returns a value needs a fallback. A default from
+    /// [Self::returns_with_default] serves as the fallback unless one is declared here, which
+    /// matters when the default grants something that a failure shouldn't, such as permission.
     pub fn fallback_on_failure<T: Into<DefaultCallbackReturnValue>>(
         mut self,
         value: T,
     ) -> BindResult<Self> {
-        if self.fallback.is_some() || self.default_implementation.is_some() {
+        if self.fallback.is_some() {
             return Err(BindingErrorVariant::CallbackFallbackAlreadyDefined {
                 callback_name: self.name,
             }
@@ -430,6 +432,30 @@ mod tests {
         assert!(matches!(
             err.inner,
             BindingErrorVariant::CallbackFallbackAlreadyDefined { .. }
+        ));
+    }
+
+    // catches a builder that rejects a fallback after a default, or an end_callback that prefers
+    // the default to the declared fallback
+    #[test]
+    fn uses_a_declared_fallback_over_the_default() {
+        let mut lib = library();
+        let interface = begin_callback(&mut lib)
+            .returns_with_default(PrimitiveValue::Bool(true), "allowed")
+            .unwrap()
+            .fallback_on_failure(PrimitiveValue::Bool(false))
+            .unwrap()
+            .end_callback()
+            .unwrap();
+        assert!(matches!(
+            interface.callbacks[0].fallback,
+            DefaultCallbackReturnValue::Basic(BasicValue::Primitive(PrimitiveValue::Bool(false)))
+        ));
+        assert!(matches!(
+            interface.callbacks[0].default_implementation,
+            Some(DefaultCallbackReturnValue::Basic(BasicValue::Primitive(
+                PrimitiveValue::Bool(true)
+            )))
         ));
     }
 

@@ -183,10 +183,8 @@ fn generate_pom(lib: &Library, config: &JavaBindgenConfig) -> FormattingResult<(
 
         // General properties
         f.writeln("<properties>")?;
-        f.writeln("    <project.java.version>1.8</project.java.version>")?;
         f.writeln("    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>")?;
-        f.writeln("    <maven.compiler.target>1.8</maven.compiler.target>")?;
-        f.writeln("    <maven.compiler.source>1.8</maven.compiler.source>")?;
+        f.writeln("    <maven.compiler.release>17</maven.compiler.release>")?;
         f.writeln("</properties>")?;
 
         f.newline()?;

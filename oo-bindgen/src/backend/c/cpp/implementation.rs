@@ -6,6 +6,7 @@ use crate::model::*;
 use crate::backend::c::cpp::conversion::*;
 use crate::backend::c::cpp::formatting::*;
 use crate::backend::c::ctype::CType;
+use crate::backend::c::literal::cpp_number;
 
 pub(crate) fn generate_cpp_file(lib: &Library, path: &Path) -> FormattingResult<()> {
     // Open the file
@@ -16,6 +17,10 @@ pub(crate) fn generate_cpp_file(lib: &Library, path: &Path) -> FormattingResult<
     f.writeln(&format!("#include \"{}.h\"", lib.settings.name))?;
     f.writeln(&format!("#include \"{}.hpp\"", lib.settings.name))?;
     f.newline()?;
+    f.writeln("#include <cstdio>")?;
+    f.writeln("#include <exception>")?;
+    f.newline()?;
+    write_callback_failure_reporter(&mut f)?;
 
     namespace(&mut f, &lib.settings.c_ffi_prefix, |f| {
         write_friend_classes(lib, f)
@@ -362,18 +367,7 @@ where
 fn get_default_value(default: &ValidatedDefaultValue) -> String {
     match default {
         ValidatedDefaultValue::Bool(x) => x.to_string(),
-        ValidatedDefaultValue::Number(x) => match x {
-            NumberValue::U8(x) => x.to_string(),
-            NumberValue::S8(x) => x.to_string(),
-            NumberValue::U16(x) => x.to_string(),
-            NumberValue::S16(x) => x.to_string(),
-            NumberValue::U32(x) => x.to_string(),
-            NumberValue::S32(x) => x.to_string(),
-            NumberValue::U64(x) => x.to_string(),
-            NumberValue::S64(x) => x.to_string(),
-            NumberValue::Float(x) => format!("{x}f"),
-            NumberValue::Double(x) => x.to_string(),
-        },
+        ValidatedDefaultValue::Number(x) => cpp_number(x),
         ValidatedDefaultValue::Duration(_, x) => {
             format!("std::chrono::milliseconds({})", x.as_millis())
         }
@@ -1234,35 +1228,94 @@ fn write_callback_function(
         cb.return_type.to_c_type()
     ))?;
     indented(f, |f| {
-        for arg in &cb.arguments {
-            if arg.arg_type.requires_shadow_parameter() {
-                f.writeln(&format!(
-                    "auto _{} = {};",
-                    arg.name,
-                    arg.arg_type.to_cpp_callback_argument(arg.name.to_string())
-                ))?;
+        // an exception that unwinds into native code is undefined behavior
+        f.writeln("try {")?;
+        indented(f, |f| {
+            for arg in &cb.arguments {
+                if arg.arg_type.requires_shadow_parameter() {
+                    f.writeln(&format!(
+                        "auto _{} = {};",
+                        arg.name,
+                        arg.arg_type.to_cpp_callback_argument(arg.name.to_string())
+                    ))?;
+                }
             }
-        }
 
-        let function = format!("reinterpret_cast<{}*>(ctx)->{}", cpp_type, cb.name);
-        match &cb.return_type.get_value() {
-            None => {
-                f.writeln(&format!("{function}("))?;
-                indented(f, |f| write_invocation_lines(f, cb))?;
-                f.writeln(");")
+            let function = format!("reinterpret_cast<{}*>(ctx)->{}", cpp_type, cb.name);
+            match &cb.return_type.get_value() {
+                None => {
+                    f.writeln(&format!("{function}("))?;
+                    indented(f, |f| write_invocation_lines(f, cb))?;
+                    f.writeln(");")
+                }
+                Some(t) => {
+                    f.writeln(&format!("auto _cpp_return = {function}("))?;
+                    indented(f, |f| write_invocation_lines(f, cb))?;
+                    f.writeln(");")?;
+                    f.writeln(&format!(
+                        "return {};",
+                        t.to_native_callback_return_value("_cpp_return".to_string())
+                    ))
+                }
             }
-            Some(t) => {
-                f.writeln(&format!("auto _cpp_return = {function}("))?;
-                indented(f, |f| write_invocation_lines(f, cb))?;
-                f.writeln(");")?;
-                f.writeln(&format!(
-                    "return {};",
-                    t.to_native_callback_return_value("_cpp_return".to_string())
-                ))
-            }
-        }
+        })?;
+        write_callback_catch(f, interface, cb)
     })?;
     f.writeln("},")
+}
+
+/// write the function that reports a callback that threw
+///
+/// Its name contains `oo_bindgen`, which schema names can't, so no callback parameter shadows it.
+fn write_callback_failure_reporter(f: &mut dyn Printer) -> FormattingResult<()> {
+    f.writeln("namespace {")?;
+    f.newline()?;
+    f.writeln(
+        "void oo_bindgen_report_callback_failure(const char* callback, const char* what) noexcept",
+    )?;
+    blocked(f, |f| {
+        f.writeln("if (what) {")?;
+        indented(f, |f| {
+            f.writeln("std::fprintf(stderr, \"C++ callback %s failed: %s\\n\", callback, what);")
+        })?;
+        f.writeln("} else {")?;
+        indented(f, |f| {
+            f.writeln("std::fprintf(stderr, \"C++ callback %s failed with an unknown exception\\n\", callback);")
+        })?;
+        f.writeln("}")
+    })?;
+    f.newline()?;
+    f.writeln("}")?;
+    f.newline()
+}
+
+/// close the `try` of a callback, printing the exception and returning the callback's fallback
+fn write_callback_catch(
+    f: &mut dyn Printer,
+    interface: &Handle<Interface<Validated>>,
+    cb: &CallbackFunction<Validated>,
+) -> FormattingResult<()> {
+    let name = format!("{}::{}", interface.core_cpp_type(), cb.name);
+
+    f.writeln("} catch (const std::exception& _ex) {")?;
+    indented(f, |f| {
+        f.writeln(&format!(
+            "oo_bindgen_report_callback_failure(\"{name}\", _ex.what());"
+        ))
+    })?;
+    f.writeln("} catch (...) {")?;
+    indented(f, |f| {
+        f.writeln(&format!(
+            "oo_bindgen_report_callback_failure(\"{name}\", nullptr);"
+        ))
+    })?;
+    f.writeln("}")?;
+    if let Some(t) = cb.return_type.get_value() {
+        let value = callback_fallback_c(&cb.fallback, &t.to_c_type())
+            .ok_or_else(|| format!("callback {name} returns a value but has no fallback"))?;
+        f.writeln(&format!("return {value};"))?;
+    }
+    Ok(())
 }
 
 fn write_cpp_interface_to_native_conversion(

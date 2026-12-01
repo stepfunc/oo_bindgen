@@ -1,4 +1,5 @@
 use super::doc::*;
+use super::literal::*;
 use super::*;
 
 trait ToConstantValue {
@@ -20,27 +21,15 @@ where
 
 impl ToConstantValue for PrimitiveValue {
     fn get_constant_value(&self) -> String {
-        match self {
-            PrimitiveValue::Bool(x) => x.to_string(),
-            PrimitiveValue::U8(x) => format!("UByte.valueOf({x})"),
-            PrimitiveValue::S8(x) => x.to_string(),
-            PrimitiveValue::U16(x) => format!("UShort.valueOf({x})"),
-            PrimitiveValue::S16(x) => x.to_string(),
-            PrimitiveValue::U32(x) => format!("UInteger.valueOf({x})"),
-            PrimitiveValue::S32(x) => x.to_string(),
-            PrimitiveValue::U64(x) => format!("ULong.valueOf({x})"),
-            PrimitiveValue::S64(x) => x.to_string(),
-            PrimitiveValue::Float(x) => x.to_string(),
-            PrimitiveValue::Double(x) => x.to_string(),
-        }
+        primitive_literal(self)
     }
 }
 
 impl ToConstantValue for DurationValue {
     fn get_constant_value(&self) -> String {
-        match self {
-            DurationValue::Milliseconds(x) => format!("java.time.Duration.ofMillis({x})"),
-            DurationValue::Seconds(x) => format!("java.time.Duration.ofSeconds({x})"),
+        match *self {
+            DurationValue::Milliseconds(x) => duration_literal(DurationType::Milliseconds, x),
+            DurationValue::Seconds(x) => duration_literal(DurationType::Seconds, x),
         }
     }
 }

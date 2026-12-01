@@ -15,6 +15,7 @@ mod enumeration;
 mod exception;
 mod formatting;
 mod interface;
+mod literal;
 mod nullable;
 mod structure;
 

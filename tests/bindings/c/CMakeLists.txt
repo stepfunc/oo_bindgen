@@ -24,6 +24,7 @@ set(c_test_files
 set(cpp_test_files
         cpp_tests/main.cpp
         cpp_tests/callback_tests.cpp
+        cpp_tests/callback_failure_tests.cpp
         cpp_tests/collection_tests.cpp
         cpp_tests/constant_tests.cpp
         cpp_tests/default_interface_tests.cpp

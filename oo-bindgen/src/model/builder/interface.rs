@@ -171,7 +171,11 @@ impl<'a> CallbackFunctionBuilder<'a> {
             }
             .into());
         }
-        self.return_type.set(&self.name, t.into(), d.into())?;
+        let t = t.into();
+        if let CallbackReturnValue::Struct(x) = &t {
+            check_returned_struct(&self.name, x)?;
+        }
+        self.return_type.set(&self.name, t, d.into())?;
         Ok(self)
     }
 
@@ -271,6 +275,35 @@ impl<'a> CallbackFunctionBuilder<'a> {
         self.builder.callbacks.push(cb);
         Ok(self.builder)
     }
+}
+
+/// check that native code can use a struct that a callback returns, at any depth
+///
+/// Native code reads the struct after the callback returns, when nothing owns a string the
+/// callback put in it, and bindings construct defaults and fallbacks, which an opaque struct
+/// doesn't let them do. The error names the struct that is opaque or holds the string.
+fn check_returned_struct(callback: &Name, handle: &UniversalStructHandle) -> BindResult<()> {
+    if matches!(handle.visibility, Visibility::Private) {
+        return Err(BindingErrorVariant::CallbackReturnsOpaqueStruct {
+            callback_name: callback.clone(),
+            struct_name: handle.name().clone(),
+        }
+        .into());
+    }
+    for field in &handle.fields {
+        match &field.field_type {
+            UniversalStructField::Basic(_) => {}
+            UniversalStructField::String(_) => {
+                return Err(BindingErrorVariant::CallbackReturnsStructWithString {
+                    callback_name: callback.clone(),
+                    struct_name: handle.name().clone(),
+                }
+                .into())
+            }
+            UniversalStructField::Struct(x) => check_returned_struct(callback, x)?,
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -416,5 +449,102 @@ mod tests {
             interface.callbacks[0].fallback,
             DefaultCallbackReturnValue::Basic(BasicValue::Primitive(PrimitiveValue::U32(42)))
         ));
+    }
+
+    fn struct_with_string(lib: &mut LibraryBuilder) -> UniversalStructHandle {
+        let declaration = lib.declare_universal_struct("with_string").unwrap();
+        lib.define_universal_struct(declaration)
+            .unwrap()
+            .doc("doc")
+            .unwrap()
+            .add("text", StringType, "text")
+            .unwrap()
+            .end_fields()
+            .unwrap()
+            .build()
+            .unwrap()
+    }
+
+    fn returning(lib: &mut LibraryBuilder, value: UniversalStructHandle) -> BindingError {
+        begin_callback(lib).returns(value, "value").err().unwrap()
+    }
+
+    #[test]
+    fn rejects_returning_a_struct_with_a_string() {
+        let mut lib = library();
+        let value = struct_with_string(&mut lib);
+        assert!(matches!(
+            returning(&mut lib, value).inner,
+            BindingErrorVariant::CallbackReturnsStructWithString { .. }
+        ));
+    }
+
+    #[test]
+    fn rejects_returning_a_struct_with_a_string_in_a_nested_struct() {
+        let mut lib = library();
+        let inner = struct_with_string(&mut lib);
+        let declaration = lib.declare_universal_struct("outer").unwrap();
+        let outer = lib
+            .define_universal_struct(declaration)
+            .unwrap()
+            .doc("doc")
+            .unwrap()
+            .add("inner", inner, "inner")
+            .unwrap()
+            .end_fields()
+            .unwrap()
+            .build()
+            .unwrap();
+        assert!(matches!(
+            returning(&mut lib, outer).inner,
+            BindingErrorVariant::CallbackReturnsStructWithString { .. }
+        ));
+    }
+
+    fn opaque_token(lib: &mut LibraryBuilder) -> UniversalStructHandle {
+        let declaration = lib.declare_universal_struct("token").unwrap();
+        lib.define_opaque_struct(declaration)
+            .unwrap()
+            .doc("doc")
+            .unwrap()
+            .add("id", Primitive::U64, "id")
+            .unwrap()
+            .end_fields()
+            .unwrap()
+            .build()
+            .unwrap()
+    }
+
+    #[test]
+    fn rejects_returning_an_opaque_struct() {
+        let mut lib = library();
+        let token = opaque_token(&mut lib);
+        assert!(matches!(
+            returning(&mut lib, token).inner,
+            BindingErrorVariant::CallbackReturnsOpaqueStruct { .. }
+        ));
+    }
+
+    #[test]
+    fn rejects_returning_a_struct_with_an_opaque_struct_field() {
+        let mut lib = library();
+        let token = opaque_token(&mut lib);
+        let declaration = lib.declare_universal_struct("outer").unwrap();
+        let outer = lib
+            .define_universal_struct(declaration)
+            .unwrap()
+            .doc("doc")
+            .unwrap()
+            .add("token", token, "token")
+            .unwrap()
+            .end_fields()
+            .unwrap()
+            .build()
+            .unwrap();
+        let struct_name = match returning(&mut lib, outer).inner {
+            BindingErrorVariant::CallbackReturnsOpaqueStruct { struct_name, .. } => struct_name,
+            x => panic!("unexpected error: {x}"),
+        };
+        assert_eq!(struct_name.as_ref(), "token");
     }
 }

@@ -7,6 +7,7 @@ void duration_tests();
 void string_tests();
 void structure_tests();
 void callback_tests();
+void callback_failure_tests();
 void iterator_tests();
 void primitive_iterator_tests();
 void universal_tests();
@@ -26,6 +27,7 @@ int main()
     string_tests();
     structure_tests();
     callback_tests();
+    callback_failure_tests();
     universal_tests();
     collection_tests();
     thread_tests();

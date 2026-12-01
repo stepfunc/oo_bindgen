@@ -3,6 +3,7 @@ use std::path::Path;
 use crate::backend::c::ctype::*;
 use crate::backend::c::doc::*;
 use crate::backend::c::formatting::*;
+use crate::backend::c::literal::c_number;
 use crate::backend::*;
 use crate::model::*;
 
@@ -19,6 +20,13 @@ pub(crate) fn generate_c_header(lib: &Library, path: &Path) -> FormattingResult<
 
     // Header guard
     f.writeln("#pragma once")?;
+    f.newline()?;
+
+    // standard headers can't be included inside the `extern "C"` block, where C++'s <math.h>
+    // would declare its overloads and templates with C linkage
+    f.writeln("#include <math.h>")?;
+    f.writeln("#include <stdbool.h>")?;
+    f.writeln("#include <stdint.h>")?;
     f.newline()?;
 
     // C++ guard
@@ -42,11 +50,6 @@ pub(crate) fn generate_c_header(lib: &Library, path: &Path) -> FormattingResult<
             "#define {}_VERSION_STRING \"{}\"",
             uppercase_name, lib.version
         ))?;
-        f.newline()?;
-
-        // Standard includes needed
-        f.writeln("#include <stdbool.h>")?;
-        f.writeln("#include <stdint.h>")?;
         f.newline()?;
 
         doxygen(f, |f| {
@@ -184,19 +187,8 @@ where
 fn get_default_value(default: &ValidatedDefaultValue) -> String {
     match default {
         ValidatedDefaultValue::Bool(x) => x.to_string(),
-        ValidatedDefaultValue::Number(x) => match x {
-            NumberValue::U8(x) => x.to_string(),
-            NumberValue::S8(x) => x.to_string(),
-            NumberValue::U16(x) => x.to_string(),
-            NumberValue::S16(x) => x.to_string(),
-            NumberValue::U32(x) => x.to_string(),
-            NumberValue::S32(x) => x.to_string(),
-            NumberValue::U64(x) => x.to_string(),
-            NumberValue::S64(x) => x.to_string(),
-            NumberValue::Float(x) => format!("{x}f"),
-            NumberValue::Double(x) => x.to_string(),
-        },
-        ValidatedDefaultValue::Duration(t, x) => t.get_value_string(*x),
+        ValidatedDefaultValue::Number(x) => c_number(x),
+        ValidatedDefaultValue::Duration(t, x) => format!("{}ull", t.get_value_string(*x)),
         ValidatedDefaultValue::Enum(x, variant) => {
             format!(
                 "{}_{}_{}",
@@ -208,10 +200,8 @@ fn get_default_value(default: &ValidatedDefaultValue) -> String {
         ValidatedDefaultValue::String(x) => format!("\"{x}\""),
         ValidatedDefaultValue::DefaultStruct(handle, _, name) => {
             format!(
-                "{}_{}_{}()",
-                handle.settings().c_ffi_prefix,
-                handle.name(),
-                name
+                "{}()",
+                initializer_function(handle.settings(), handle.name(), name)
             )
         }
     }
@@ -238,6 +228,15 @@ fn get_default_value_doc(default: &ValidatedDefaultValue) -> String {
             format!("Default @ref {}", handle.to_c_type())
         }
     }
+}
+
+/// name of the C function that the header defines for an initializer of a public struct
+pub(crate) fn initializer_function(
+    settings: &LibrarySettings,
+    struct_name: &Name,
+    initializer: &Name,
+) -> String {
+    format!("{}_{struct_name}_{initializer}", settings.c_ffi_prefix)
 }
 
 fn write_struct_initializer<T>(
@@ -287,11 +286,9 @@ where
         .join(", ");
 
     f.writeln(&format!(
-        "static {} {}_{}_{}({})",
+        "static {} {}({})",
         handle.to_c_type(),
-        handle.declaration.inner.settings.c_ffi_prefix,
-        handle.name(),
-        initializer.name,
+        initializer_function(handle.settings(), handle.name(), &initializer.name),
         params
     ))?;
 

@@ -25,20 +25,98 @@ impl ConstantReturnValue for PrimitiveValue {
     }
 }
 
-/// C# expression of a basic callback fallback in the native type of the callback's return value
+/// C# expression of a callback's fallback in the native type of its return value, `None` if it's
+/// void
 ///
 /// The value is written as the native type directly rather than converted from its managed type,
 /// so that returning it can't fail, e.g. a duration that `TimeSpan` can't represent.
+fn fallback_native(value: &DefaultCallbackReturnValue) -> FormattingResult<Option<String>> {
+    match value {
+        DefaultCallbackReturnValue::Void => Ok(None),
+        DefaultCallbackReturnValue::Basic(x) => Ok(Some(basic_fallback_native(x))),
+        DefaultCallbackReturnValue::InitializedStruct(x) => {
+            struct_native(&x.handle, &x.initializer).map(Some)
+        }
+    }
+}
+
 fn basic_fallback_native(value: &BasicValue) -> String {
     match value {
-        // the native type of a bool is a byte
-        BasicValue::Primitive(PrimitiveValue::Bool(x)) => u8::from(*x).to_string(),
+        BasicValue::Primitive(PrimitiveValue::Bool(x)) => bool_native(*x),
         BasicValue::Primitive(x) => x.get_constant_return_value(),
         BasicValue::Duration(DurationValue::Milliseconds(x) | DurationValue::Seconds(x)) => {
             format!("{x}UL")
         }
         // a C# enum is its own native type
         BasicValue::Enum(x) => x.get_constant_return_value(),
+    }
+}
+
+/// the native type of a bool is a byte
+fn bool_native(x: bool) -> String {
+    u8::from(x).to_string()
+}
+
+/// the native struct a zero-parameter initializer creates, as an object initializer
+fn struct_native(
+    handle: &UniversalStructHandle,
+    initializer: &Handle<Initializer<Unvalidated>>,
+) -> FormattingResult<String> {
+    let fields = handle
+        .fields
+        .iter()
+        .map(|field| {
+            // a zero-parameter initializer has a value for every field
+            let value = initializer
+                .values
+                .iter()
+                .find(|x| x.name == field.name)
+                .ok_or_else(|| {
+                    format!(
+                        "initializer {} of {} has no value for {}",
+                        initializer.name,
+                        handle.name(),
+                        field.name
+                    )
+                })?;
+            Ok(format!(
+                "{} = {}",
+                field.name.camel_case(),
+                default_native(&value.value)?
+            ))
+        })
+        .collect::<FormattingResult<Vec<_>>>()?
+        .join(", ");
+    Ok(format!(
+        "new {}Native {{ {fields} }}",
+        handle.name().camel_case()
+    ))
+}
+
+fn default_native(value: &ValidatedDefaultValue) -> FormattingResult<String> {
+    match value {
+        ValidatedDefaultValue::Bool(x) => Ok(bool_native(*x)),
+        ValidatedDefaultValue::Number(x) => Ok(number_literal(x)),
+        ValidatedDefaultValue::Duration(t, x) => Ok(format!("{}UL", t.get_value_string(*x))),
+        ValidatedDefaultValue::Enum(handle, variant) => Ok(format!(
+            "{}.{}",
+            handle.name.camel_case(),
+            variant.camel_case()
+        )),
+        ValidatedDefaultValue::String(_) => {
+            Err("a callback's fallback can't contain a string".into())
+        }
+        ValidatedDefaultValue::DefaultStruct(StructType::Universal(handle), _, name) => {
+            match handle.initializers.iter().find(|x| &x.name == name) {
+                Some(initializer) => struct_native(handle, initializer),
+                None => Err(format!("{} has no initializer {name}", handle.name()).into()),
+            }
+        }
+        ValidatedDefaultValue::DefaultStruct(x, _, _) => Err(format!(
+            "{} is not a universal struct, so it can't be the field of a callback's fallback",
+            x.name()
+        )
+        .into()),
     }
 }
 
@@ -377,7 +455,7 @@ pub(crate) fn generate(
                         f.writeln(&format!("var _impl = ({interface_name})_handle.Target;"))?;
                         call_dotnet_function(f, cb, "return ")
                     })?;
-                    f.writeln("catch (Exception _ex)")?;
+                    f.writeln("catch (global::System.Exception _ex)")?;
                     blocked(f, |f| {
                         f.writeln(&format!(
                             "global::Helpers.OoBindgenCallbackFailure.Report(\"{interface_name}.{}\", _ex);",
@@ -421,38 +499,19 @@ pub(crate) fn generate(
     })
 }
 
-/// return the callback's fallback, converted to its native type, from a native adapter method
+/// return the callback's fallback, in its native type, from a native adapter method
 fn write_fallback_return(
     f: &mut dyn Printer,
     interface: &Name,
     cb: &CallbackFunction<Validated>,
 ) -> FormattingResult<()> {
-    let return_type = match cb.return_type.get_value() {
-        None => return Ok(()),
-        Some(x) => x,
-    };
-    // a typed variable lets constants like 255 convert implicitly to the return type
-    match &cb.fallback {
-        DefaultCallbackReturnValue::Basic(x) => {
-            f.writeln(&format!(
-                "{} _fallback = {};",
-                return_type.get_native_type(),
-                basic_fallback_native(x)
-            ))?;
-            f.writeln("return _fallback;")
-        }
-        DefaultCallbackReturnValue::InitializedStruct(x) => {
-            f.writeln(&format!(
-                "{} _fallback = {};",
-                return_type.get_dotnet_type(),
-                x.get_constant_return_value()
-            ))?;
-            let native = return_type
-                .convert_to_native("_fallback")
-                .unwrap_or_else(|| "_fallback".to_string());
-            f.writeln(&format!("return {native};"))
-        }
-        DefaultCallbackReturnValue::Void => Err(format!(
+    if cb.return_type.get_value().is_none() {
+        return Ok(());
+    }
+    match fallback_native(&cb.fallback)? {
+        // C# converts a constant like 255 implicitly to the return type, e.g. byte
+        Some(value) => f.writeln(&format!("return {value};")),
+        None => Err(format!(
             "callback {}.{} returns a value but has no fallback",
             interface.camel_case(),
             cb.name.camel_case()

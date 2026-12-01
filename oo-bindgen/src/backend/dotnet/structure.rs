@@ -449,9 +449,10 @@ where
         f.writeln(&format!("internal struct {struct_native_name}"))?;
         blocked(f, |f| {
             // Write native elements
+            // internal, so that a callback's fallback can be written as an object initializer
             for el in handle.fields() {
                 f.writeln(&format!(
-                    "{} {};",
+                    "internal {} {};",
                     el.field_type.get_native_type(),
                     el.name.camel_case()
                 ))?;

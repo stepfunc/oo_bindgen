@@ -46,13 +46,17 @@ pub(crate) fn on_load(
             panic_message(payload)
         ),
     };
+    // on stderr too, since callers can catch or wrap the exception far from the cause
+    report(format_args!("{message}"));
     throw_link_error(&message);
     jni::sys::JNI_ERR
 }
 
 /// throw an `UnsatisfiedLinkError` that `System.load` passes on to its caller
+///
+/// If the throw fails, the JVM still fails the load because `JNI_OnLoad` returns an error.
 fn throw_link_error(message: &str) {
-    let thrown = catch_unwind(AssertUnwindSafe(|| -> Result<()> {
+    let _ = catch_unwind(AssertUnwindSafe(|| -> Result<()> {
         JavaVM::singleton()?.with_top_local_frame(|env| {
             env.throw_new(
                 jni::jni_str!("java/lang/UnsatisfiedLinkError"),
@@ -60,10 +64,6 @@ fn throw_link_error(message: &str) {
             )
         })
     }));
-    if !matches!(thrown, Ok(Err(Error::JavaException))) {
-        // the JVM still fails the load because JNI_OnLoad returns an error
-        report(format_args!("{message}"));
-    }
 }
 
 /// Allocate an object of a bound class without running a constructor and `fill` it, in a local

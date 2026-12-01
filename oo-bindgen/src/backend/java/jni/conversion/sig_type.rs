@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use crate::backend::*;
 use crate::model::*;
 
-/// A type as it appears in the signatures given to `bind_java_type!` and `native_method!`
+/// A type as it appears in the signatures given to `bind_java_type!`
 pub(crate) enum SigType {
     /// JNI primitive, e.g. `jint`
     Primitive(&'static str),
@@ -39,7 +39,7 @@ impl SigType {
         }
     }
 
-    /// Rust type in the signatures of `bind_java_type!` and `native_method!`
+    /// Rust type in the signatures of `bind_java_type!`
     pub(crate) fn rust(&self) -> String {
         match self {
             Self::Primitive(x) | Self::Builtin(x) => x.to_string(),

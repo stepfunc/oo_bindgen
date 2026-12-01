@@ -3,6 +3,7 @@ use std::path::Path;
 use crate::backend::c::ctype::*;
 use crate::backend::c::doc::*;
 use crate::backend::c::formatting::*;
+use crate::backend::c::literal::c_number;
 use crate::backend::*;
 use crate::model::*;
 
@@ -45,6 +46,7 @@ pub(crate) fn generate_c_header(lib: &Library, path: &Path) -> FormattingResult<
         f.newline()?;
 
         // Standard includes needed
+        f.writeln("#include <math.h>")?;
         f.writeln("#include <stdbool.h>")?;
         f.writeln("#include <stdint.h>")?;
         f.newline()?;
@@ -184,19 +186,8 @@ where
 fn get_default_value(default: &ValidatedDefaultValue) -> String {
     match default {
         ValidatedDefaultValue::Bool(x) => x.to_string(),
-        ValidatedDefaultValue::Number(x) => match x {
-            NumberValue::U8(x) => x.to_string(),
-            NumberValue::S8(x) => x.to_string(),
-            NumberValue::U16(x) => x.to_string(),
-            NumberValue::S16(x) => x.to_string(),
-            NumberValue::U32(x) => x.to_string(),
-            NumberValue::S32(x) => x.to_string(),
-            NumberValue::U64(x) => x.to_string(),
-            NumberValue::S64(x) => x.to_string(),
-            NumberValue::Float(x) => format!("{x}f"),
-            NumberValue::Double(x) => x.to_string(),
-        },
-        ValidatedDefaultValue::Duration(t, x) => t.get_value_string(*x),
+        ValidatedDefaultValue::Number(x) => c_number(x),
+        ValidatedDefaultValue::Duration(t, x) => format!("{}ull", t.get_value_string(*x)),
         ValidatedDefaultValue::Enum(x, variant) => {
             format!(
                 "{}_{}_{}",

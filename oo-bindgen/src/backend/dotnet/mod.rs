@@ -18,6 +18,7 @@ mod doc;
 mod formatting;
 mod helpers;
 mod interface;
+mod literal;
 mod structure;
 mod wrappers;
 

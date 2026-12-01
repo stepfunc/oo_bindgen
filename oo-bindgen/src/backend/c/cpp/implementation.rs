@@ -6,6 +6,7 @@ use crate::model::*;
 use crate::backend::c::cpp::conversion::*;
 use crate::backend::c::cpp::formatting::*;
 use crate::backend::c::ctype::CType;
+use crate::backend::c::literal::cpp_number;
 
 pub(crate) fn generate_cpp_file(lib: &Library, path: &Path) -> FormattingResult<()> {
     // Open the file
@@ -366,18 +367,7 @@ where
 fn get_default_value(default: &ValidatedDefaultValue) -> String {
     match default {
         ValidatedDefaultValue::Bool(x) => x.to_string(),
-        ValidatedDefaultValue::Number(x) => match x {
-            NumberValue::U8(x) => x.to_string(),
-            NumberValue::S8(x) => x.to_string(),
-            NumberValue::U16(x) => x.to_string(),
-            NumberValue::S16(x) => x.to_string(),
-            NumberValue::U32(x) => x.to_string(),
-            NumberValue::S32(x) => x.to_string(),
-            NumberValue::U64(x) => x.to_string(),
-            NumberValue::S64(x) => x.to_string(),
-            NumberValue::Float(x) => format!("{x}f"),
-            NumberValue::Double(x) => x.to_string(),
-        },
+        ValidatedDefaultValue::Number(x) => cpp_number(x),
         ValidatedDefaultValue::Duration(_, x) => {
             format!("std::chrono::milliseconds({})", x.as_millis())
         }

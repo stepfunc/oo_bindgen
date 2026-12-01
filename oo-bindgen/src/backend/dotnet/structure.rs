@@ -1,3 +1,4 @@
+use crate::backend::dotnet::literal::*;
 use crate::backend::dotnet::*;
 
 pub(crate) fn generate(
@@ -45,26 +46,8 @@ where
     match constructor.values.iter().find(|x| x.name == field.name) {
         Some(x) => match &x.value {
             ValidatedDefaultValue::Bool(x) => x.to_string(),
-            ValidatedDefaultValue::Number(x) => match x {
-                NumberValue::U8(x) => x.to_string(),
-                NumberValue::S8(x) => x.to_string(),
-                NumberValue::U16(x) => x.to_string(),
-                NumberValue::S16(x) => x.to_string(),
-                NumberValue::U32(x) => x.to_string(),
-                NumberValue::S32(x) => x.to_string(),
-                NumberValue::U64(x) => x.to_string(),
-                NumberValue::S64(x) => x.to_string(),
-                NumberValue::Float(x) => format!("{x}F"),
-                NumberValue::Double(x) => x.to_string(),
-            },
-            ValidatedDefaultValue::Duration(t, x) => match t {
-                DurationType::Milliseconds => {
-                    format!("TimeSpan.FromMilliseconds({})", t.get_value_string(*x))
-                }
-                DurationType::Seconds => {
-                    format!("TimeSpan.FromSeconds({})", t.get_value_string(*x))
-                }
-            },
+            ValidatedDefaultValue::Number(x) => number_literal(x),
+            ValidatedDefaultValue::Duration(t, x) => duration_literal(*t, t.get_value_string(*x)),
             ValidatedDefaultValue::Enum(x, variant) => {
                 format!("{}.{}", x.name.camel_case(), variant.camel_case())
             }

@@ -1,4 +1,5 @@
 use super::doc::*;
+use super::literal::*;
 use super::*;
 
 trait ToConstantValue {
@@ -20,41 +21,15 @@ where
 
 impl ToConstantValue for PrimitiveValue {
     fn get_constant_value(&self) -> String {
-        match self {
-            PrimitiveValue::Bool(x) => x.to_string(),
-            PrimitiveValue::U8(x) => format!("UByte.valueOf({x})"),
-            PrimitiveValue::S8(x) => x.to_string(),
-            PrimitiveValue::U16(x) => format!("UShort.valueOf({x})"),
-            PrimitiveValue::S16(x) => x.to_string(),
-            // values above the range of int and long need a wider literal
-            PrimitiveValue::U32(x) => format!("UInteger.valueOf({x}L)"),
-            PrimitiveValue::S32(x) => x.to_string(),
-            PrimitiveValue::U64(x) => format!("ULong.valueOf(\"{x}\")"),
-            PrimitiveValue::S64(x) => format!("{x}L"),
-            PrimitiveValue::Float(x) => float_value(f64::from(*x), "Float", "f"),
-            PrimitiveValue::Double(x) => float_value(*x, "Double", ""),
-        }
-    }
-}
-
-fn float_value(x: f64, ty: &str, suffix: &str) -> String {
-    if x.is_nan() {
-        format!("{ty}.NaN")
-    } else if x.is_infinite() {
-        let sign = if x < 0.0 { "NEGATIVE" } else { "POSITIVE" };
-        format!("{ty}.{sign}_INFINITY")
-    } else {
-        // Debug keeps an exponent rather than spelling 1e300 as an integer, and the suffix
-        // keeps a fraction like 1.5 from being a double that doesn't convert to float
-        format!("{x:?}{suffix}")
+        primitive_literal(self)
     }
 }
 
 impl ToConstantValue for DurationValue {
     fn get_constant_value(&self) -> String {
-        match self {
-            DurationValue::Milliseconds(x) => format!("java.time.Duration.ofMillis({x}L)"),
-            DurationValue::Seconds(x) => format!("java.time.Duration.ofSeconds({x}L)"),
+        match *self {
+            DurationValue::Milliseconds(x) => duration_literal(DurationType::Milliseconds, x),
+            DurationValue::Seconds(x) => duration_literal(DurationType::Seconds, x),
         }
     }
 }

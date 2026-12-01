@@ -12,6 +12,7 @@ mod ctype;
 mod doc;
 mod formatting;
 mod header;
+mod literal;
 
 pub(crate) struct CBindgenConfig {
     pub(crate) output_dir: PathBuf,

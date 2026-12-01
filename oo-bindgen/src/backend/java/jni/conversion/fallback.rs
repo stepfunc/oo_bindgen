@@ -26,20 +26,10 @@ fn basic_value(value: &BasicValue) -> String {
 }
 
 fn primitive_value(value: &PrimitiveValue) -> String {
-    let number = match *value {
-        PrimitiveValue::Bool(x) => return x.to_string(),
-        PrimitiveValue::U8(x) => NumberValue::U8(x),
-        PrimitiveValue::S8(x) => NumberValue::S8(x),
-        PrimitiveValue::U16(x) => NumberValue::U16(x),
-        PrimitiveValue::S16(x) => NumberValue::S16(x),
-        PrimitiveValue::U32(x) => NumberValue::U32(x),
-        PrimitiveValue::S32(x) => NumberValue::S32(x),
-        PrimitiveValue::U64(x) => NumberValue::U64(x),
-        PrimitiveValue::S64(x) => NumberValue::S64(x),
-        PrimitiveValue::Float(x) => NumberValue::Float(x),
-        PrimitiveValue::Double(x) => NumberValue::Double(x),
-    };
-    number_value(&number)
+    match value.number() {
+        Ok(x) => number_value(&x),
+        Err(x) => x.to_string(),
+    }
 }
 
 fn number_value(value: &NumberValue) -> String {

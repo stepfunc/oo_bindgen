@@ -1,4 +1,5 @@
 use crate::backend::dotnet::helpers::*;
+use crate::backend::dotnet::literal::*;
 use crate::backend::dotnet::*;
 
 trait ConstantReturnValue {
@@ -20,32 +21,7 @@ where
 
 impl ConstantReturnValue for PrimitiveValue {
     fn get_constant_return_value(&self) -> String {
-        match self {
-            PrimitiveValue::Bool(x) => x.to_string(),
-            PrimitiveValue::U8(x) => x.to_string(),
-            PrimitiveValue::S8(x) => x.to_string(),
-            PrimitiveValue::U16(x) => x.to_string(),
-            PrimitiveValue::S16(x) => x.to_string(),
-            PrimitiveValue::U32(x) => x.to_string(),
-            PrimitiveValue::S32(x) => x.to_string(),
-            PrimitiveValue::U64(x) => x.to_string(),
-            PrimitiveValue::S64(x) => x.to_string(),
-            PrimitiveValue::Float(x) => float_value(f64::from(*x), "float", "F"),
-            PrimitiveValue::Double(x) => float_value(*x, "double", "D"),
-        }
-    }
-}
-
-fn float_value(x: f64, ty: &str, suffix: &str) -> String {
-    if x.is_nan() {
-        format!("{ty}.NaN")
-    } else if x.is_infinite() {
-        let sign = if x < 0.0 { "Negative" } else { "Positive" };
-        format!("{ty}.{sign}Infinity")
-    } else {
-        // Debug keeps an exponent rather than spelling 1e300 as an integer, and the suffix
-        // keeps a fraction like 1.5 from being a double that doesn't convert to float
-        format!("{x:?}{suffix}")
+        primitive_literal(self)
     }
 }
 
@@ -78,9 +54,9 @@ impl ConstantReturnValue for EnumValue {
 
 impl ConstantReturnValue for DurationValue {
     fn get_constant_return_value(&self) -> String {
-        match self {
-            DurationValue::Milliseconds(x) => format!("TimeSpan.FromMilliseconds({x})"),
-            DurationValue::Seconds(x) => format!("TimeSpan.FromSeconds({x})"),
+        match *self {
+            DurationValue::Milliseconds(x) => duration_literal(DurationType::Milliseconds, x),
+            DurationValue::Seconds(x) => duration_literal(DurationType::Seconds, x),
         }
     }
 }

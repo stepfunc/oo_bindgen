@@ -151,6 +151,25 @@ impl From<PrimitiveValue> for Primitive {
     }
 }
 
+impl PrimitiveValue {
+    /// the number this value holds, or the bool it holds if it isn't a number
+    pub(crate) fn number(self) -> Result<NumberValue, bool> {
+        match self {
+            PrimitiveValue::Bool(x) => Err(x),
+            PrimitiveValue::U8(x) => Ok(NumberValue::U8(x)),
+            PrimitiveValue::S8(x) => Ok(NumberValue::S8(x)),
+            PrimitiveValue::U16(x) => Ok(NumberValue::U16(x)),
+            PrimitiveValue::S16(x) => Ok(NumberValue::S16(x)),
+            PrimitiveValue::U32(x) => Ok(NumberValue::U32(x)),
+            PrimitiveValue::S32(x) => Ok(NumberValue::S32(x)),
+            PrimitiveValue::U64(x) => Ok(NumberValue::U64(x)),
+            PrimitiveValue::S64(x) => Ok(NumberValue::S64(x)),
+            PrimitiveValue::Float(x) => Ok(NumberValue::Float(x)),
+            PrimitiveValue::Double(x) => Ok(NumberValue::Double(x)),
+        }
+    }
+}
+
 /// Basic types are trivially copyable. They can be used
 /// in almost any context within the API model
 #[non_exhaustive]

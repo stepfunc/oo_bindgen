@@ -179,7 +179,9 @@ pub(crate) fn new_context(env: &Env, obj: &JObject) -> Result<*mut c_void> {
 /// Release the context of a native interface, which the native library does once
 pub(crate) extern "C" fn drop_context(ctx: *mut c_void) {
     let outcome = catch_unwind(AssertUnwindSafe(|| {
-        JavaVM::singleton()?.attach_current_thread(|env| -> Result<()> {
+        // a scoped attach, so that a native thread which only releases an interface isn't left
+        // attached as a non-daemon thread that keeps the JVM from exiting
+        JavaVM::singleton()?.attach_current_thread_for_scope(|env| -> Result<()> {
             // safety: the context is the global reference that `new_context` created
             drop(unsafe { env.global_from_raw::<JObject>(ctx.cast()) });
             Ok(())

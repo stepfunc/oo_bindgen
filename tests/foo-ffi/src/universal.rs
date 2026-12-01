@@ -4,3 +4,20 @@ pub(crate) fn invoke_universal_interface(
 ) -> crate::ffi::UniversalOuterStruct {
     callback.on_value(value).unwrap()
 }
+
+pub(crate) fn echo_name_collision(
+    env: crate::ffi::NameCollision,
+    listener: crate::ffi::NameCollisionListener,
+) -> crate::ffi::NameCollision {
+    let copy = crate::ffi::NameCollision {
+        value: env.value,
+        obj: env.obj,
+        to_rust: env.to_rust,
+        pointer: env.pointer,
+        from_raw: env.from_raw,
+    };
+    listener.on_value(env);
+    listener.to_rust();
+    listener.cast_local();
+    copy
+}

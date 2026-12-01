@@ -38,7 +38,7 @@ namespace foo.Tests
         [Fact]
         public void ReceiverOutlivesCollectionDuringResultConversion()
         {
-            Assert.Equal(new byte[] { 0 }, ReceiverDestroyedDuringConversion());
+            Assert.Equal(new bool[] { false }, ReceiverDestroyedDuringConversion());
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -54,7 +54,7 @@ namespace foo.Tests
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static byte[] ReceiverDestroyedDuringConversion()
+        private static bool[] ReceiverDestroyedDuringConversion()
         {
             return Observed().DestroyedDuringConversion(new Collector()).Destroyed.ToArray();
         }

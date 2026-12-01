@@ -1,4 +1,8 @@
 ### 0.9.0 ###
+* :bell: The JNI generator targets jni 0.22, so a crate that builds the Java bindings must depend on `jni = "0.22"`. The generated code no longer aborts the process: a native method that fails throws a Java exception, and a Java callback that throws or fails prints the error to stderr and returns its fallback. `JNI_OnLoad` looks up every class with the class loader of the bindings and registers the native methods. If a class is missing or a native method's signature doesn't match, it prints the error to stderr and throws `UnsatisfiedLinkError`.
+* :beetle: Native methods are registered when the library loads instead of being looked up by their JNI symbols, which were wrong for a group id containing an underscore. Such a library can now be loaded.
+* :bell: Every callback that returns a value needs a fallback, the value returned to native code when the callback fails. Declare it with `fallback_on_failure()`. A default from `returns_with_default()` serves as the fallback.
+* :wrench: The JNI generator can convert an iterator of `bool`. See [#139](https://github.com/stepfunc/oo_bindgen/issues/139).
 * :shield: C# classes hold their native pointer in a `SafeHandle`, which P/Invoke keeps alive for the length of each call, and generated code keeps class arguments alive until a borrowed result is copied. The garbage collector could previously free an instance while native code was still using it.
 * :bell: Remove `custom_destroy` and `disposable_destroy`. C# and Java classes no longer have a public method that frees them: the garbage collector frees every class with a destructor. A library that needs an explicit stop defines an ordinary method for it.
 

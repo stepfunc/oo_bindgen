@@ -1,13 +1,18 @@
+use crate::backend::java::jni::conversion::JniSigType;
 use crate::model::*;
 
+/// Conversions from Rust to JNI types
+///
+/// Conversions assume that `_env: &mut jni::Env` is in scope and that they are in a function
+/// returning `jni::errors::Result`.
 pub(crate) trait MaybeConvertibleToJni {
-    /// Possible conversion from JNI argument type to Rust type
+    /// Possible conversion from Rust type to JNI type
     fn maybe_convert(&self, expr: &str) -> Option<String>;
 }
 
 /// trait to implement when the type always has a conversion
 pub(crate) trait ConvertibleToJni {
-    /// definite conversion from JNI argument type to Rust type
+    /// definite conversion from Rust type to JNI type
     fn convert(&self, expr: &str) -> String;
 }
 
@@ -24,11 +29,11 @@ where
 impl ConvertibleToJni for DurationType {
     fn convert(&self, expr: &str) -> String {
         let method = match self {
-            DurationType::Milliseconds => "to_jni_millis",
-            DurationType::Seconds => "to_jni_seconds",
+            DurationType::Milliseconds => "from_rust_millis",
+            DurationType::Seconds => "from_rust_seconds",
         };
 
-        format!("_cache.duration.{method}(&_env, {expr})")
+        format!("crate::java::Duration::{method}(_env, {expr})?")
     }
 }
 
@@ -37,30 +42,31 @@ where
     D: DocReference,
 {
     fn convert(&self, expr: &str) -> String {
-        format!("_cache.enums.{}.to_jni(&_env, {})", self.name, expr)
+        format!(
+            "crate::enums::{}::to_jni(_env, {expr})?",
+            self.name.camel_case()
+        )
     }
 }
 
 impl ConvertibleToJni for StringType {
     fn convert(&self, expr: &str) -> String {
-        format!("_env.new_string(unsafe {{ std::ffi::CStr::from_ptr({expr}) }}.to_string_lossy()).unwrap().into_inner()")
+        format!("crate::util::string_to_jni(_env, {expr})?")
     }
 }
 
 impl MaybeConvertibleToJni for Primitive {
     fn maybe_convert(&self, expr: &str) -> Option<String> {
         match self {
-            Self::Bool => Some(format!("u8::from({expr})")),
-            Self::U8 => Some(UnsignedConverter::U8.apply(expr)),
-            Self::S8 => None,
-            Self::U16 => Some(UnsignedConverter::U16.apply(expr)),
-            Self::S16 => None,
-            Self::U32 => Some(UnsignedConverter::U32.apply(expr)),
-            Self::S32 => None,
-            Self::U64 => Some(UnsignedConverter::U64.apply(expr)),
-            Self::S64 => None,
-            Self::Float => None,
-            Self::Double => None,
+            Self::U8 | Self::U16 | Self::U32 | Self::U64 => Some(self.convert_to_object(expr)),
+            // JNI primitives are the Rust types
+            Self::Bool
+            | Self::S8
+            | Self::S16
+            | Self::S32
+            | Self::S64
+            | Self::Float
+            | Self::Double => None,
         }
     }
 }
@@ -75,19 +81,37 @@ impl MaybeConvertibleToJni for BasicType {
     }
 }
 
-impl ConvertibleToJni for StructDeclarationHandle {
+impl Primitive {
+    /// conversion to the boxed type used where Java needs an object, e.g. in a `List`
+    pub(crate) fn convert_to_object(&self, expr: &str) -> String {
+        format!("{}::boxed(_env, {expr})?", self.boxed_sig_type().rust())
+    }
+}
+
+/// conversion of a possibly null pointer to a possibly null reference
+fn convert_pointer(expr: &str, convert: impl FnOnce(&str) -> String) -> String {
+    format!(
+        "match unsafe {{ {expr}.as_ref() }} {{ Some(x) => {}, None => Default::default() }}",
+        convert("*x")
+    )
+}
+
+impl<T> ConvertibleToJni for UniversalDeclarationOr<T>
+where
+    T: StructFieldType,
+{
     fn convert(&self, expr: &str) -> String {
-        format!(
-            "{}.as_ref().map(|x| _cache.structs.struct_{}.to_jni(_cache, &_env, &value)).or_else(|| jni::objects::JObject::null().into_inner())",
-            expr,
-            self.name
-        )
+        let rust = self.sig_type().rust();
+        convert_pointer(expr, |x| format!("{rust}::to_jni(_env, &{x})?"))
     }
 }
 
 impl ConvertibleToJni for ClassDeclarationHandle {
     fn convert(&self, expr: &str) -> String {
-        format!("_cache.classes.{}.to_jni(&_env, {})", self.name, expr)
+        format!(
+            "{}::new(_env, {expr} as jni::sys::jlong)?",
+            self.sig_type().rust()
+        )
     }
 }
 
@@ -96,10 +120,7 @@ where
     D: DocReference,
 {
     fn convert(&self, expr: &str) -> String {
-        format!(
-            "crate::iterators::{}(&_env, _cache, {})",
-            self.iter_class.name, expr
-        )
+        format!("crate::iterators::{}(_env, {expr})?", self.iter_class.name)
     }
 }
 
@@ -110,9 +131,8 @@ where
 {
     fn convert(&self, expr: &str) -> String {
         format!(
-            "_cache.structs.{}.to_jni(_cache, &_env, &{})",
-            self.declaration.name(),
-            expr
+            "crate::structs::{}::to_jni(_env, &{expr})?",
+            self.declaration.name().camel_case()
         )
     }
 }
@@ -173,11 +193,9 @@ impl MaybeConvertibleToJni for CallbackArgument {
     }
 }
 
-impl MaybeConvertibleToJni for PrimitiveRef {
-    fn maybe_convert(&self, expr: &str) -> Option<String> {
-        Some(format!(
-            "crate::pointers::CreateObject::create_inner_object(&{expr}, &_env)"
-        ))
+impl ConvertibleToJni for PrimitiveRef {
+    fn convert(&self, expr: &str) -> String {
+        convert_pointer(expr, |x| self.inner.convert_to_object(x))
     }
 }
 
@@ -188,58 +206,8 @@ impl MaybeConvertibleToJni for FunctionReturnValue {
             Self::String(x) => x.maybe_convert(expr),
             Self::ClassRef(x) => x.maybe_convert(expr),
             Self::Struct(x) => x.maybe_convert(expr),
-            Self::StructRef(x) => x.untyped().maybe_convert(expr),
+            Self::StructRef(x) => x.maybe_convert(expr),
             Self::PrimitiveRef(x) => x.maybe_convert(expr),
         }
-    }
-}
-
-impl MaybeConvertibleToJni for IteratorItemType {
-    fn maybe_convert(&self, expr: &str) -> Option<String> {
-        match self {
-            IteratorItemType::Struct(x) => x.maybe_convert(expr),
-            IteratorItemType::Primitive(x) => x.maybe_convert(expr),
-        }
-    }
-}
-
-impl MaybeConvertibleToJni for CallbackReturnValue {
-    fn maybe_convert(&self, expr: &str) -> Option<String> {
-        match self {
-            Self::Basic(x) => x.maybe_convert(expr),
-            Self::Struct(x) => x.maybe_convert(expr),
-        }
-    }
-}
-
-impl<T, D> MaybeConvertibleToJni for OptionalReturnType<T, D>
-where
-    D: DocReference,
-    T: Clone + MaybeConvertibleToJni,
-{
-    fn maybe_convert(&self, expr: &str) -> Option<String> {
-        match self.get_value() {
-            None => None,
-            Some(return_type) => return_type.maybe_convert(expr),
-        }
-    }
-}
-
-pub(crate) struct UnsignedConverter {
-    java_type: &'static str,
-}
-
-impl UnsignedConverter {
-    const fn new(java_type: &'static str) -> Self {
-        Self { java_type }
-    }
-
-    const U8: UnsignedConverter = UnsignedConverter::new("byte");
-    const U16: UnsignedConverter = UnsignedConverter::new("short");
-    const U32: UnsignedConverter = UnsignedConverter::new("integer");
-    const U64: UnsignedConverter = UnsignedConverter::new("long");
-
-    fn apply(&self, expr: &str) -> String {
-        format!("_cache.unsigned.{}.to_jni(&_env, {})", self.java_type, expr)
     }
 }

@@ -1,10 +1,12 @@
 use crate::backend::*;
 use crate::model::*;
 
+use crate::backend::java::jni::binding::{Binding, Bindings};
 use crate::backend::java::jni::conversion::*;
 
 use std::path::Path;
 
+mod binding;
 mod classes;
 mod conversion;
 mod enums;
@@ -21,31 +23,28 @@ pub struct JniBindgenConfig<'a> {
 }
 
 impl JniBindgenConfig<'_> {
-    fn java_signature_path(&self, libname: &str) -> String {
-        let mut result = self.group_id.replace('.', "/");
-        result.push('/');
-        result.push_str(libname);
-        result
+    /// Java package of the library, e.g. `io.stepfunc.foo`
+    fn java_package(&self, libname: &str) -> String {
+        format!("{}.{libname}", self.group_id)
     }
-}
-
-fn module_string(name: &str, f: &mut dyn Printer, content: &str) -> FormattingResult<()> {
-    module(name, f, |f| {
-        for line in content.lines() {
-            f.writeln(line)?;
-        }
-        Ok(())
-    })
 }
 
 fn module<F>(name: &str, f: &mut dyn Printer, write: F) -> FormattingResult<()>
 where
-    F: Fn(&mut dyn Printer) -> FormattingResult<()>,
+    F: FnOnce(&mut dyn Printer) -> FormattingResult<()>,
 {
     f.newline()?;
     f.writeln(&format!("pub(crate) mod {name} {{"))?;
-    indented(f, |f| write(f))?;
+    indented(f, write)?;
     f.writeln("}")?;
+    Ok(())
+}
+
+/// write source code that doesn't depend on the schema
+fn copy(f: &mut dyn Printer, source: &str) -> FormattingResult<()> {
+    for line in source.lines() {
+        f.writeln(line)?;
+    }
     Ok(())
 }
 
@@ -55,297 +54,126 @@ where
 /// the JNI shared library
 pub fn generate_jni(path: &Path, lib: &Library, config: &JniBindgenConfig) -> FormattingResult<()> {
     let mut f = FilePrinter::new(path)?;
+    let package = config.java_package(&lib.settings.name);
+    let mut bindings = Bindings::new();
 
-    generate_cache(&mut f)?;
-    write_functions(&mut f, lib, config)?;
-    write_collection_conversions(&mut f, lib, config)?;
-    write_iterator_conversions(&mut f, lib, config)?;
-
-    module("classes", &mut f, |f| {
-        classes::generate_classes_cache(f, lib, config)
-    })?;
-
+    module("java", &mut f, |f| copy(f, include_str!("copy/java.rs")))?;
     module("enums", &mut f, |f| {
-        enums::generate_enums_cache(f, lib, config)
+        enums::generate(f, lib, &package, &mut bindings)
     })?;
-
-    module("structs", &mut f, |f| structs::generate(f, lib, config))?;
-
+    module("classes", &mut f, |f| {
+        classes::generate(f, lib, &package, &mut bindings)
+    })?;
+    module("structs", &mut f, |f| {
+        structs::generate(f, lib, config, &package, &mut bindings)
+    })?;
     module("interfaces", &mut f, |f| {
-        interface::generate_interfaces_cache(f, lib, config)
+        interface::generate(f, lib, config, &package, &mut bindings)
     })?;
-
     module("exceptions", &mut f, |f| {
-        exceptions::generate_exceptions_cache(f, lib, config)
+        exceptions::generate(f, lib, &package, &mut bindings)
     })?;
-
-    // Copy the modules that never change
-    module_string("primitives", &mut f, include_str!("copy/primitives.rs"))?;
-    module_string("unsigned", &mut f, include_str!("copy/unsigned.rs"))?;
-    module_string("duration", &mut f, include_str!("copy/duration.rs"))?;
-    module_string("collection", &mut f, include_str!("copy/collection.rs"))?;
-    module_string("pointers", &mut f, include_str!("copy/pointers.rs"))?;
-    module_string("util", &mut f, include_str!("copy/util.rs"))?;
-
-    Ok(())
-}
-
-fn generate_cache(f: &mut dyn Printer) -> FormattingResult<()> {
-    // Create cache
-    f.writeln("pub(crate) struct JCache")?;
-    blocked(f, |f| {
-        f.writeln("vm: jni::JavaVM,")?;
-        f.writeln("primitives: primitives::Primitives,")?;
-        f.writeln("unsigned: unsigned::Unsigned,")?;
-        f.writeln("duration: duration::Duration,")?;
-        f.writeln("collection: collection::Collection,")?;
-        f.writeln("classes: classes::Classes,")?;
-        f.writeln("enums: enums::Enums,")?;
-        f.writeln("structs: structs::Structs,")?;
-        f.writeln("interfaces: interfaces::Interfaces,")?;
-        f.writeln("exceptions: exceptions::Exceptions,")?;
-        Ok(())
+    module("functions", &mut f, |f| {
+        write_functions(f, lib, config, &package, &mut bindings)
     })?;
-
-    f.newline()?;
-
-    f.writeln("impl JCache")?;
-    blocked(f, |f| {
-        f.writeln("fn init(vm: jni::JavaVM) -> Self")?;
-        blocked(f, |f| {
-            f.writeln("let env = vm.get_env().unwrap();")?;
-            f.writeln("let primitives = primitives::Primitives::init(&env);")?;
-            f.writeln("let unsigned = unsigned::Unsigned::init(&env);")?;
-            f.writeln("let duration = duration::Duration::init(&env);")?;
-            f.writeln("let collection = collection::Collection::init(&env);")?;
-            f.writeln("let classes = classes::Classes::init(&env);")?;
-            f.writeln("let enums = enums::Enums::init(&env);")?;
-            f.writeln("let structs = structs::Structs::init(&env);")?;
-            f.writeln("let interfaces = interfaces::Interfaces::init(&env);")?;
-            f.writeln("let exceptions = exceptions::Exceptions::init(&env);")?;
-            f.writeln("Self")?;
-            blocked(f, |f| {
-                f.writeln("vm,")?;
-                f.writeln("primitives,")?;
-                f.writeln("unsigned,")?;
-                f.writeln("duration,")?;
-                f.writeln("collection,")?;
-                f.writeln("classes,")?;
-                f.writeln("enums,")?;
-                f.writeln("structs,")?;
-                f.writeln("interfaces,")?;
-                f.writeln("exceptions,")?;
-                Ok(())
-            })
-        })
-    })?;
-
-    f.newline()?;
-
-    f.writeln("static mut JCACHE: Option<JCache> = None;")?;
-
-    f.newline()?;
-
-    f.writeln("pub(crate) fn get_cache<'a>() -> &'a JCache {")?;
-    indented(f, |f| {
-        f.writeln("// safety: this is only called after initialization / JVM load")
-    })?;
-    indented(f, |f| f.writeln("#[allow(static_mut_refs)]"))?;
-    indented(f, |f| f.writeln("unsafe { JCACHE.as_ref().unwrap() }"))?;
-    f.writeln("}")?;
-
-    f.newline()?;
-
-    // OnLoad function
-    f.writeln("#[no_mangle]")?;
-    f.writeln("pub extern \"C\" fn JNI_OnLoad(vm: *mut jni::sys::JavaVM, _: *mut std::ffi::c_void) -> jni::sys::jint")?;
-    blocked(f, |f| {
-        f.writeln("let vm = unsafe { jni::JavaVM::from_raw(vm).unwrap() };")?;
-        f.writeln("let jcache = JCache::init(vm);")?;
-        f.writeln("// safety: this is only called during library loading")?;
-        f.writeln("unsafe { JCACHE = Some(jcache); };")?;
-        f.writeln("jni::JNIVersion::V8.into()")
-    })?;
-
-    f.newline()?;
-
-    // OnUnload function
-    f.writeln("#[no_mangle]")?;
-    f.writeln("pub extern \"C\" fn JNI_OnUnload(_vm: *mut jni::sys::JavaVM, _: *mut std::ffi::c_void) -> jni::sys::jint")?;
-    blocked(f, |f| {
-        f.writeln("// safety: this is only called during library unloading / JVM shutdown")?;
-        f.writeln("unsafe { JCACHE = None; }")?;
-        f.writeln("return 0;")
-    })
-}
-
-fn write_collection_conversions(
-    f: &mut dyn Printer,
-    lib: &Library,
-    config: &JniBindgenConfig,
-) -> FormattingResult<()> {
-    f.newline()?;
-    f.writeln("/// convert Java lists into native API collections")?;
-    f.writeln("pub(crate) mod collections {")?;
-    indented(f, |f| {
+    module("collections", &mut f, |f| {
         for col in lib.collections() {
-            f.newline()?;
-            write_collection_guard(f, config, col)?;
+            write_collection_conversion(f, config, col)?;
         }
         Ok(())
     })?;
-    f.writeln("}")
-}
-
-fn write_iterator_conversions(
-    f: &mut dyn Printer,
-    lib: &Library,
-    config: &JniBindgenConfig,
-) -> FormattingResult<()> {
-    f.newline()?;
-    f.writeln("/// functions that convert native API iterators into Java lists")?;
-    f.writeln("pub(crate) mod iterators {")?;
-    indented(f, |f| {
+    module("iterators", &mut f, |f| {
         for iter in lib.iterators() {
-            f.newline()?;
             write_iterator_conversion(f, config, iter)?;
         }
         Ok(())
     })?;
-    f.writeln("}")
+    module("util", &mut f, |f| copy(f, include_str!("copy/util.rs")))?;
+
+    bindings.write_on_load(
+        &mut f,
+        &format!("{}/NativeFunctions", package.replace('.', "/")),
+    )
 }
 
+/// convert a native iterator into a Java list
 fn write_iterator_conversion(
     f: &mut dyn Printer,
     config: &JniBindgenConfig,
     iter: &Handle<AbstractIterator<Validated>>,
 ) -> FormattingResult<()> {
-    f.writeln(&format!("pub(crate) fn {}(_env: &jni::JNIEnv, _cache: &crate::JCache, iter: {}) -> jni::sys::jobject {{", iter.name(), iter.iter_class.get_rust_type(config.ffi_name)))?;
+    f.newline()?;
+    f.writeln(&format!(
+        "pub(crate) fn {}<'local>(_env: &mut jni::Env<'local>, _iter: {}) -> jni::errors::Result<crate::java::List<'local>> {{",
+        iter.name(),
+        iter.iter_class.get_rust_type(config.ffi_name)
+    ))?;
+    // list items are objects
+    let converted = match &iter.item_type {
+        IteratorItemType::Primitive(x) => x.convert_to_object("*_item"),
+        IteratorItemType::Struct(x) => format!("{}::to_jni(_env, _item)?", x.sig_type().rust()),
+    };
     indented(f, |f| {
-        f.writeln("let list = _cache.collection.new_array_list(&_env);")?;
         f.writeln(&format!(
-            "while let Some(next) = unsafe {{ {}::ffi::{}_{}(iter).as_ref() }} {{",
-            config.ffi_name, iter.iter_class.settings.c_ffi_prefix, iter.next_function.name
-        ))?;
-        indented(f, |f| {
-            match &iter.item_type {
-                IteratorItemType::Primitive(x) => {
-                    let converted = x
-                        .maybe_convert("*next")
-                        .unwrap_or_else(|| "*next".to_string());
-                    f.writeln(&format!("let next = _env.auto_local({converted});"))?;
-                }
-                IteratorItemType::Struct(x) => {
-                    f.writeln(&format!(
-                        "let next = _env.auto_local({});",
-                        x.convert("next")
-                    ))?;
-                }
-            }
-            f.writeln("_cache.collection.add_to_array_list(&_env, list, next.as_obj().into());")
-        })?;
-        f.writeln("}")?;
-        f.writeln("list.into_inner()")
+            "crate::util::to_list(_env, _iter, {}::ffi::{}_{}, |_env, _item| Ok({converted}.into()))",
+            config.ffi_name, iter.iter_class.settings.c_ffi_prefix, iter.next_function.name,
+        ))
     })?;
     f.writeln("}")
 }
 
-fn write_collection_guard(
+/// build the native collection from a Java list
+fn write_collection_conversion(
     f: &mut dyn Printer,
     config: &JniBindgenConfig,
     col: &Handle<Collection<Validated>>,
 ) -> FormattingResult<()> {
-    let collection_name = col.collection_class.name.camel_case();
-    let c_ffi_prefix = col.collection_class.settings.c_ffi_prefix.clone();
-
-    f.writeln("/// Guard that builds the C collection type from a Java list")?;
-    f.writeln(&format!("pub(crate) struct {collection_name} {{"))?;
-    indented(f, |f| {
-        f.writeln(&format!(
-            "inner: *mut {}::{}",
-            config.ffi_name, collection_name
-        ))
-    })?;
-    f.writeln("}")?;
+    let ffi = format!(
+        "{}::ffi::{}",
+        config.ffi_name, col.collection_class.settings.c_ffi_prefix
+    );
+    let create = if col.has_reserve {
+        "WithReserve"
+    } else {
+        "Empty"
+    };
+    // list items are objects
+    let (item_type, converted) = match &col.item_type {
+        FunctionArgument::Basic(BasicType::Primitive(x)) => {
+            (x.boxed_sig_type(), Some("_item.unbox(_env)?".to_string()))
+        }
+        x => (x.sig_type(), x.to_rust("_item")),
+    };
 
     f.newline()?;
-
-    f.writeln(&format!("impl std::ops::Deref for {collection_name} {{"))?;
+    f.writeln(&format!(
+        "pub(crate) fn {}(_env: &mut jni::Env, _list: &crate::java::List) -> jni::errors::Result<crate::util::NativeCollection<{}::{}>> {{",
+        col.collection_class.name,
+        config.ffi_name,
+        col.collection_class.name.camel_case()
+    ))?;
     indented(f, |f| {
         f.writeln(&format!(
-            "type Target = *mut {}::{};",
-            config.ffi_name, collection_name
+            "let _create = crate::util::Create::{create}({ffi}_{});",
+            col.create_func.name
         ))?;
-        f.newline()?;
-        f.writeln("fn deref(&self) -> &Self::Target {")?;
-        indented(f, |f| f.writeln("&self.inner"))?;
-        f.writeln("}")
-    })?;
-    f.writeln("}")?;
-
-    f.newline()?;
-
-    f.writeln(&format!("impl {collection_name} {{"))?;
-    indented(f, |f| {
-        f.writeln("pub(crate) fn new(_env: jni::JNIEnv, list: jni::sys::jobject) -> Result<Self, jni::errors::Error> {")?;
+        f.writeln("crate::util::from_list(_env, _list, _create, |_env, _collection, _item| {")?;
         indented(f, |f| {
-            f.writeln("let _cache = crate::get_cache();")?;
-            let size = if col.has_reserve {
-                f.writeln("let size = _cache.collection.get_size(&_env, list.into());")?;
-                "size"
-            } else {
-                ""
-            };
             f.writeln(&format!(
-                "let col = Self {{ inner: unsafe {{ {}::ffi::{}_{}({}) }} }};",
-                config.ffi_name, c_ffi_prefix, col.create_func.name, size
+                "let _item = _env.cast_local::<{}>(_item)?;",
+                item_type.rust_path()
             ))?;
-            f.writeln(
-                "let it = _env.auto_local(_cache.collection.get_iterator(&_env, list.into()));",
-            )?;
-            f.writeln("while _cache.collection.has_next(&_env, it.as_obj()) {")?;
-            indented(f, |f| {
-                f.writeln(
-                    "let next = _env.auto_local(_cache.collection.next(&_env, it.as_obj()));",
-                )?;
-                if let Some(converted) = col
-                    .item_type
-                    .to_rust_from_object("next.as_obj().into_inner()")
-                {
-                    // perform  primary conversion that shadows the variable
-                    f.writeln(&format!("let next = {converted};"))?;
-                }
-                let arg = col
-                    .item_type
-                    .call_site("next")
-                    .unwrap_or_else(|| "next".to_string());
-                f.writeln(&format!(
-                    "unsafe {{ {}::ffi::{}_{}(col.inner, {}) }};",
-                    config.ffi_name, c_ffi_prefix, col.add_func.name, arg
-                ))?;
-                Ok(())
-            })?;
-            f.writeln("}")?;
-            f.writeln("Ok(col)")?;
-            Ok(())
-        })?;
-        f.writeln("}")
-    })?;
-    f.writeln("}")?;
-
-    f.newline()?;
-
-    f.writeln("/// Destroy the C collection on drop")?;
-    f.writeln(&format!("impl Drop for {collection_name} {{"))?;
-    indented(f, |f| {
-        f.writeln("fn drop(&mut self) {")?;
-        indented(f, |f| {
+            if let Some(converted) = converted {
+                f.writeln(&format!("let _item = {converted};"))?;
+            }
+            let arg = col.item_type.call_site("_item");
             f.writeln(&format!(
-                "unsafe {{ {}::ffi::{}_{}(self.inner) }}",
-                config.ffi_name, c_ffi_prefix, col.delete_func.name
-            ))
+                "unsafe {{ {ffi}_{}(_collection, {arg}) }};",
+                col.add_func.name
+            ))?;
+            f.writeln("Ok(())")
         })?;
-        f.writeln("}")
+        f.writeln(&format!("}}, {ffi}_{})", col.delete_func.name))
     })?;
     f.writeln("}")
 }
@@ -354,175 +182,154 @@ fn write_functions(
     f: &mut dyn Printer,
     lib: &Library,
     config: &JniBindgenConfig,
+    package: &str,
+    bindings: &mut Bindings,
 ) -> FormattingResult<()> {
-    fn skip(c: FunctionCategory) -> bool {
-        match c {
-            FunctionCategory::Native => false,
-            // these all get used internally to the JNI and
-            // don't need external wrappers accessed from Java
-            FunctionCategory::CollectionCreate => true,
-            FunctionCategory::CollectionDestroy => true,
-            FunctionCategory::CollectionAdd => true,
-            FunctionCategory::IteratorNext => true,
-        }
-    }
+    // jni-rs #846: the ABI check of a native method calls `AtomicBool::fetch_update`, which is
+    // deprecated, and an `allow` on the macro call doesn't reach it
+    f.writeln("#![allow(deprecated)]")?;
 
-    for handle in lib.functions().filter(|f| !skip(f.category)) {
-        f.newline()?;
+    let mut binding = Binding::new(
+        "functions",
+        "NativeFunctions".to_string(),
+        format!("{package}.NativeFunctions"),
+        package,
+    );
+    for handle in lib.native_functions() {
+        binding.static_native_method(
+            &handle.name,
+            handle
+                .arguments
+                .iter()
+                .map(|param| param.arg_type.sig_type())
+                .collect(),
+            handle.return_type.get_value().map(|x| x.sig_type()),
+            &format!("crate::functions::{}", handle.name),
+        );
         write_function(f, lib, config, handle)?;
     }
-    Ok(())
+    bindings.write(f, binding)
 }
 
-fn write_function_signature(
-    f: &mut dyn Printer,
-    lib: &Library,
-    config: &JniBindgenConfig,
-    handle: &Handle<Function<Validated>>,
-) -> FormattingResult<()> {
-    let args = handle
-        .arguments
-        .iter()
-        .map(|param| format!("{}: {}", param.name, param.arg_type.jni_signature_type()))
-        .collect::<Vec<String>>()
-        .join(", ");
-
-    let returns = match handle.return_type.get_value() {
-        None => "".to_string(),
-        Some(x) => {
-            format!(" -> {}", x.jni_signature_type())
-        }
-    };
-
-    f.writeln("#[no_mangle]")?;
-    f.writeln(
-        &format!(
-            "pub extern \"C\" fn Java_{}_{}_NativeFunctions_{}(_env: jni::JNIEnv, _: jni::sys::jobject, {}){}",
-            config.group_id.replace('.', "_"),
-            lib.settings.name,
-            handle.name.replace('_', "_1"),
-            args,
-            returns
-        )
-    )
-}
-
+/// the implementation of a native method, which calls the native library
 fn write_function(
     f: &mut dyn Printer,
     lib: &Library,
     config: &JniBindgenConfig,
     handle: &Handle<Function<Validated>>,
 ) -> FormattingResult<()> {
-    write_function_signature(f, lib, config, handle)?;
-    blocked(f, |f| {
-        // Get the JCache
-        f.writeln("let _cache = get_cache();")?;
+    let error_type = handle.error_type.get();
+    let return_type = handle.return_type.get_value();
 
-        f.newline()?;
+    let params = handle
+        .arguments
+        .iter()
+        .map(|param| {
+            format!(
+                ", {}: {}",
+                param.name,
+                local_type(param.arg_type.sig_type())
+            )
+        })
+        .collect::<String>();
+    let returns = match return_type {
+        None => "()".to_string(),
+        Some(x) => local_type(x.sig_type()),
+    };
 
-        // Perform the primary conversion of the parameters if required
+    f.newline()?;
+    f.writeln(&format!(
+        "fn {}<'local>(_env: &mut jni::Env<'local>, _class: jni::objects::JClass<'local>{params}) -> jni::errors::Result<{returns}> {{",
+        handle.name
+    ))?;
+    indented(f, |f| {
         for param in &handle.arguments {
             if let Some(converted) = param.arg_type.to_rust(&param.name) {
-                let conversion = format!("let {} = {};", param.name, converted);
-                f.writeln(&conversion)?;
+                f.writeln(&format!("let {} = {};", param.name, converted))?;
             }
         }
 
-        f.newline()?;
-
-        let extra_param = match handle.get_signature_type() {
-            SignatureType::NoErrorNoReturn => None,
-            SignatureType::NoErrorWithReturn(_, _) => None,
-            SignatureType::ErrorNoReturn(_) => None,
-            SignatureType::ErrorWithReturn(_, _, _) => Some("_out.as_mut_ptr()".to_string()),
-        };
-
-        // list of arguments in the invocation
+        // with an error, the native function returns the error code and writes the value to `_out`
+        let out = error_type.is_some() && return_type.is_some();
         let args = handle
             .arguments
             .iter()
-            .map(|param| {
-                param
-                    .arg_type
-                    .call_site(&param.name)
-                    .unwrap_or_else(|| param.name.to_string())
-            })
-            .chain(extra_param)
+            .map(|param| param.arg_type.call_site(&param.name))
+            .chain(out.then(|| "_out.as_mut_ptr()".to_string()))
             .collect::<Vec<String>>()
             .join(", ");
-
-        // the invocation of the native function
         let invocation = format!(
-            "unsafe {{ {}::ffi::{}_{}({}) }}",
-            config.ffi_name, lib.settings.c_ffi_prefix, handle.name, args
+            "unsafe {{ {}::ffi::{}_{}({args}) }}",
+            config.ffi_name, lib.settings.c_ffi_prefix, handle.name
         );
 
-        // Call the C FFI
-        match handle.get_signature_type() {
-            SignatureType::NoErrorNoReturn => {
-                f.writeln(&format!("{invocation};"))?;
-            }
-            SignatureType::NoErrorWithReturn(_, _) | SignatureType::ErrorNoReturn(_) => {
-                f.writeln(&format!("let _result = {invocation};"))?;
-            }
-            SignatureType::ErrorWithReturn(_, _, _) => {
-                f.writeln("let mut _out = std::mem::MaybeUninit::uninit();")?;
-                f.writeln(&format!("let _result = {invocation};"))?;
+        if out {
+            f.writeln("let mut _out = std::mem::MaybeUninit::uninit();")?;
+        }
+        let value = match error_type {
+            None => invocation,
+            Some(error_type) => {
+                f.writeln(&format!("let _error = {invocation};"))?;
+                f.writeln("if _error != 0 {")?;
+                indented(f, |f| {
+                    f.writeln(&format!(
+                        "return crate::exceptions::{}::throw(_env, _error);",
+                        error_type.exception_name.camel_case()
+                    ))
+                })?;
+                f.writeln("}")?;
+                "unsafe { _out.assume_init() }".to_string()
             }
         };
 
-        // Convert return value
-        match handle.get_signature_type() {
-            SignatureType::NoErrorNoReturn => (),
-            SignatureType::NoErrorWithReturn(return_type, _) => {
-                if let Some(conversion) = return_type.maybe_convert("_result") {
-                    f.writeln(&format!("let _result = {conversion};"))?;
-                }
+        match return_type {
+            None if error_type.is_some() => f.writeln("Ok(())"),
+            None => {
+                f.writeln(&format!("{value};"))?;
+                f.writeln("Ok(())")
             }
-            SignatureType::ErrorNoReturn(error_type) => {
-                f.writeln("if _result != 0")?;
-                blocked(f, |f| {
-                    error_type.inner.convert("_result");
-                    f.writeln(&format!(
-                        "let _error = {};",
-                        error_type.inner.convert("_result")
-                    ))?;
-                    f.writeln(&format!(
-                        "let error = _cache.exceptions.{}.throw(&_env, _error);",
-                        error_type.exception_name
-                    ))
-                })?;
-            }
-            SignatureType::ErrorWithReturn(error_type, return_type, _) => {
-                f.writeln("let _result = if _result == 0")?;
-                blocked(f, |f| {
-                    f.writeln("let _result = unsafe { _out.assume_init() };")?;
-                    if let Some(conversion) = return_type.maybe_convert("_result") {
-                        f.writeln(&conversion)?;
+            Some(return_type) => match return_type.maybe_convert("_result") {
+                None => f.writeln(&format!("Ok({value})")),
+                Some(converted) => {
+                    f.writeln(&format!("let _result = {value};"))?;
+                    match converted.strip_suffix('?') {
+                        Some(converted) => f.writeln(converted),
+                        None => f.writeln(&format!("Ok({converted})")),
                     }
-                    Ok(())
-                })?;
-                f.writeln("else")?;
-                blocked(f, |f| {
-                    f.writeln(&format!(
-                        "let _error = {};",
-                        error_type.inner.convert("_result")
-                    ))?;
-                    f.writeln(&format!(
-                        "let error = _cache.exceptions.{}.throw(&_env, _error);",
-                        error_type.exception_name
-                    ))?;
-                    f.writeln(return_type.get_default_value())
-                })?;
-                f.write(";")?;
-            }
+                }
+            },
         }
+    })?;
+    f.writeln("}")
+}
 
-        // Return value
-        if !handle.return_type.is_none() {
-            f.writeln("return _result.into();")?;
-        }
+/// Rust type of a value in the native method's local reference frame
+fn local_type(sig: SigType) -> String {
+    match sig {
+        SigType::Primitive(x) => format!("jni::sys::{x}"),
+        x => format!("{}<'local>", x.rust_path()),
+    }
+}
 
-        Ok(())
-    })
+#[cfg(test)]
+mod tests {
+    /// the generated bindings are primed by construction, but the copied ones are listed by hand
+    #[test]
+    fn primes_every_binding_of_the_copied_java_module() {
+        let source = include_str!("copy/java.rs");
+        let mut bound: Vec<&str> = source
+            .split("jni::bind_java_type! {")
+            .skip(1)
+            .filter_map(|x| x.trim_start().strip_prefix("pub(crate) "))
+            .filter_map(|x| x.split_whitespace().next())
+            .collect();
+        let mut primed: Vec<&str> = source
+            .lines()
+            .filter_map(|x| x.trim().strip_suffix("API::get(env, context)?;"))
+            .collect();
+        bound.sort_unstable();
+        primed.sort_unstable();
+        assert!(!bound.is_empty());
+        assert_eq!(bound, primed);
+    }
 }

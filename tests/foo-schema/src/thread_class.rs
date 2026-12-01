@@ -34,6 +34,7 @@ pub fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
         .begin_callback("execute", "Take a value and return a modified value")?
         .param("value", Primitive::U32, "input value")?
         .returns(Primitive::U32, "modified value")?
+        .fallback_on_failure(PrimitiveValue::U32(0))?
         .enable_functional_transform()
         .end_callback()?
         .build_async()?;

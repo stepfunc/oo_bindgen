@@ -107,7 +107,7 @@ pub struct DestructionProbe {
     flag: Arc<AtomicBool>,
     // dropped once it has run, so the leaked probe doesn't keep the binding's callback alive
     collector: Option<crate::ffi::Collector>,
-    value: u8,
+    value: bool,
     done: bool,
 }
 
@@ -118,7 +118,7 @@ pub unsafe fn test_class_destroyed_during_conversion(
     let probe = Box::new(DestructionProbe {
         flag: observed_flag(testclass),
         collector: Some(collector),
-        value: 0,
+        value: false,
         done: false,
     });
     // leaked: a caller can keep the iterator past this call, and a collector can request another
@@ -127,7 +127,7 @@ pub unsafe fn test_class_destroyed_during_conversion(
     crate::ffi::ProbeResult { destroyed }
 }
 
-pub unsafe fn destruction_probe_next(probe: *mut DestructionProbe) -> *const u8 {
+pub unsafe fn destruction_probe_next(probe: *mut DestructionProbe) -> *const bool {
     let probe = probe.as_mut().unwrap();
     if probe.done {
         return std::ptr::null();
@@ -136,6 +136,6 @@ pub unsafe fn destruction_probe_next(probe: *mut DestructionProbe) -> *const u8 
     if let Some(collector) = probe.collector.take() {
         collector.collect();
     }
-    probe.value = u8::from(probe.flag.load(Ordering::SeqCst));
+    probe.value = probe.flag.load(Ordering::SeqCst);
     &probe.value
 }

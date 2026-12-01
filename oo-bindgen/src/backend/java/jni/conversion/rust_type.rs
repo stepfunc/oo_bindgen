@@ -6,33 +6,9 @@ pub(crate) trait RustType {
     fn get_rust_type(&self, ffi_name: &str) -> String;
 }
 
-impl RustType for Primitive {
+impl RustType for BasicType {
     fn get_rust_type(&self, _ffi_name: &str) -> String {
         self.get_c_rust_type().to_string()
-    }
-}
-
-impl RustType for DurationType {
-    fn get_rust_type(&self, _ffi_name: &str) -> String {
-        match self {
-            DurationType::Milliseconds | DurationType::Seconds => "u64".to_string(),
-        }
-    }
-}
-
-impl RustType for EnumHandle {
-    fn get_rust_type(&self, _ffi_name: &str) -> String {
-        "std::os::raw::c_int".to_string()
-    }
-}
-
-impl RustType for BasicType {
-    fn get_rust_type(&self, ffi_name: &str) -> String {
-        match self {
-            BasicType::Primitive(x) => x.get_rust_type(ffi_name),
-            BasicType::Duration(x) => x.get_rust_type(ffi_name),
-            BasicType::Enum(x) => x.get_rust_type(ffi_name),
-        }
     }
 }
 
@@ -83,15 +59,6 @@ impl RustType for CallbackReturnValue {
         match self {
             CallbackReturnValue::Basic(x) => x.get_rust_type(ffi_name),
             CallbackReturnValue::Struct(x) => x.get_rust_type(ffi_name),
-        }
-    }
-}
-
-impl RustType for OptionalReturnType<CallbackReturnValue, Validated> {
-    fn get_rust_type(&self, ffi_name: &str) -> String {
-        match self.get_value() {
-            None => "()".to_string(),
-            Some(x) => x.get_rust_type(ffi_name),
         }
     }
 }

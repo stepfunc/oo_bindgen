@@ -341,18 +341,7 @@ fn generate_native_func_class(lib: &Library, config: &JavaBindgenConfig) -> Form
 
         f.newline()?;
 
-        fn skip(c: FunctionCategory) -> bool {
-            match c {
-                FunctionCategory::Native => false,
-                // we don't generate any of these
-                FunctionCategory::CollectionCreate => true,
-                FunctionCategory::CollectionDestroy => true,
-                FunctionCategory::CollectionAdd => true,
-                FunctionCategory::IteratorNext => true,
-            }
-        }
-
-        for handle in lib.functions().filter(|func| !skip(func.category)) {
+        for handle in lib.native_functions() {
             f.writeln(&format!(
                 "private static native {} {}(",
                 handle.return_type.as_java_primitive(),
@@ -380,7 +369,7 @@ fn generate_native_func_class(lib: &Library, config: &JavaBindgenConfig) -> Form
         f.writeln("// wrappers around the native functions that do null checking")?;
         f.writeln("static class Wrapped")?;
         blocked(f, |f| {
-            for handle in lib.functions().filter(|func| !skip(func.category)) {
+            for handle in lib.native_functions() {
                 f.writeln(&format!(
                     "static {} {}(",
                     handle.return_type.as_java_primitive(),

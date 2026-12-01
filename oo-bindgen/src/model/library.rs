@@ -340,6 +340,13 @@ impl Library {
         })
     }
 
+    /// functions that the Java backends expose to Java; the others are used internally by the JNI
+    /// code to convert collections and iterators
+    pub(crate) fn native_functions(&self) -> impl Iterator<Item = &Handle<Function<Validated>>> {
+        self.functions()
+            .filter(|f| f.category == FunctionCategory::Native)
+    }
+
     pub(crate) fn structs(&self) -> impl Iterator<Item = &StructType<Validated>> {
         self.statements
             .iter()

@@ -272,6 +272,9 @@ where
     pub(crate) functional_transform: FunctionalTransform,
     pub(crate) return_type: OptionalReturnType<CallbackReturnValue, D>,
     pub(crate) default_implementation: Option<DefaultCallbackReturnValue>,
+    /// value returned to native code when the user's implementation fails,
+    /// `Void` if and only if the callback returns nothing
+    pub(crate) fallback: DefaultCallbackReturnValue,
     pub(crate) arguments: Vec<Arg<CallbackArgument, D>>,
     pub(crate) doc: Doc<D>,
 }
@@ -288,6 +291,7 @@ impl CallbackFunction<Unvalidated> {
             functional_transform: self.functional_transform,
             return_type: self.return_type.validate(&self.name, lib)?,
             default_implementation: self.default_implementation.clone(),
+            fallback: self.fallback.clone(),
             arguments: arguments?,
             doc: self
                 .doc

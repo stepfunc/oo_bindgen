@@ -94,28 +94,37 @@ impl<'a> Binding<'a> {
         ));
     }
 
-    pub(crate) fn field(&mut self, rust: &str, java: &str, sig: SigType, access: Access) {
-        self.field_or_static("", rust, java, sig, access)
+    /// bind a field read by the getter `rust`
+    pub(crate) fn field(&mut self, rust: &str, java: &str, sig: SigType) {
+        self.push_field("", rust, java, sig, &format!("get = {rust}"))
     }
 
     pub(crate) fn static_field(&mut self, rust: &str, java: &str, sig: SigType) {
-        self.field_or_static("static ", rust, java, sig, Access::Get)
+        self.push_field("static ", rust, java, sig, &format!("get = {rust}"))
     }
 
-    fn field_or_static(
+    /// bind a field of a schema struct, accessed by `get_{name}` and `set_{name}`
+    ///
+    /// The prefixes keep the accessors from colliding with each other, with the helpers that the
+    /// generator adds to bindings, and with the methods that `bind_java_type!` generates.
+    pub(crate) fn struct_field(&mut self, name: &str, java: &str, sig: SigType, access: Access) {
+        let accessors = match access {
+            Access::Get => format!("get = get_{name}"),
+            Access::Set => format!("set = set_{name}"),
+            Access::GetSet => format!("get = get_{name}, set = set_{name}"),
+        };
+        self.push_field("", name, java, sig, &accessors)
+    }
+
+    fn push_field(
         &mut self,
         qualifier: &str,
         rust: &str,
         java: &str,
         sig: SigType,
-        access: Access,
+        accessors: &str,
     ) {
         let sig = self.types.add(&sig);
-        let accessors = match access {
-            Access::Get => format!("get = {rust}"),
-            Access::Set => format!("set = set_{rust}"),
-            Access::GetSet => format!("get = {rust}, set = set_{rust}"),
-        };
         self.fields.push(format!(
             "{qualifier}{rust} {{ sig = {sig}, name = \"{java}\", {accessors} }},"
         ));

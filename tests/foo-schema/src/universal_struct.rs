@@ -133,6 +133,21 @@ fn define_name_collision(lib: &mut LibraryBuilder) -> BackTraced<StaticMethod<Un
         .doc("Struct whose field names could collide with generated identifiers")?
         .add("value", Primitive::U32, "first value")?
         .add("obj", Primitive::U32, "second value")?
+        .add(
+            "to_rust",
+            Primitive::U32,
+            "named like a helper of the JNI bindings",
+        )?
+        .add(
+            "pointer",
+            Primitive::U32,
+            "named like a helper of the JNI bindings",
+        )?
+        .add(
+            "from_raw",
+            Primitive::U32,
+            "named like a method of jni's bindings",
+        )?
         .end_fields()?
         .build()?;
 
@@ -143,6 +158,10 @@ fn define_name_collision(lib: &mut LibraryBuilder) -> BackTraced<StaticMethod<Un
         )?
         .begin_callback("on_value", "receives a value")?
         .param("env", name_collision.clone(), "value")?
+        .end_callback()?
+        .begin_callback("to_rust", "named like a helper of the JNI bindings")?
+        .end_callback()?
+        .begin_callback("cast_local", "named like a method of jni's bindings")?
         .end_callback()?
         .build_sync()?;
 

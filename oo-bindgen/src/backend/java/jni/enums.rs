@@ -1,4 +1,4 @@
-use crate::backend::java::jni::binding::{Access, Binding, Bindings};
+use crate::backend::java::jni::binding::{Binding, Bindings};
 use crate::backend::java::jni::conversion::{JniSigType, SigType};
 use crate::backend::*;
 use crate::model::{Library, Name};
@@ -14,7 +14,7 @@ pub(crate) fn generate(
 
         let mut binding = Binding::library("enums", &enumeration.name, package);
         // the value is what the native library receives
-        binding.field("to_rust", "value", SigType::Primitive("jint"), Access::Get);
+        binding.field("to_rust", "value", SigType::Primitive("jint"));
         for variant in &enumeration.variants {
             binding.static_field(
                 &variant_getter(&variant.name),

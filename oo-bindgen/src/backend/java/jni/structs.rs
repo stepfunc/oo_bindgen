@@ -48,7 +48,7 @@ where
 {
     let mut binding = Binding::library("structs", structure.name(), package);
     for field in structure.fields() {
-        binding.field(
+        binding.struct_field(
             field.name.as_ref(),
             &field.name.mixed_case(),
             field.field_type.sig_type(),
@@ -96,7 +96,10 @@ where
         ))?;
         indented(f, |f| {
             for field in structure.fields() {
-                f.writeln(&format!("let {} = self.{}(_env)?;", field.name, field.name))?;
+                f.writeln(&format!(
+                    "let {} = self.get_{}(_env)?;",
+                    field.name, field.name
+                ))?;
                 if let Some(converted) = field.field_type.to_rust(&field.name) {
                     f.writeln(&format!("let {} = {converted};", field.name))?;
                 }

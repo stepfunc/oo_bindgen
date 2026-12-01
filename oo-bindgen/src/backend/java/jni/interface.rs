@@ -20,7 +20,7 @@ pub(crate) fn generate(
         let mut binding = Binding::library("interfaces", &interface.name, package);
         for callback in &interface.callbacks {
             binding.method(
-                callback.name.as_ref(),
+                &callback_method(callback),
                 &callback.name.mixed_case(),
                 callback
                     .arguments
@@ -125,7 +125,7 @@ fn write_callback(
                     }
                 })
                 .collect::<String>();
-            let invocation = format!("_this.{}(_env{args})", cb.name);
+            let invocation = format!("_this.{}(_env{args})", callback_method(cb));
             // the invocation returns the Rust type unless the result needs converting
             let converted = cb.return_type.get_value().and_then(|x| {
                 let converted = x.to_rust(&format!("{invocation}?"))?;
@@ -142,4 +142,10 @@ fn write_callback(
         f.writeln("})")
     })?;
     f.writeln("}")
+}
+
+/// Rust name of the binding's method that calls a callback, prefixed so that it can't collide with
+/// the helpers that the generator adds to bindings or the methods that `bind_java_type!` generates
+fn callback_method(cb: &CallbackFunction<Validated>) -> String {
+    format!("call_{}", cb.name)
 }

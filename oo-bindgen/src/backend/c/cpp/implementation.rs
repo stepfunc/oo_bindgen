@@ -19,6 +19,7 @@ pub(crate) fn generate_cpp_file(lib: &Library, path: &Path) -> FormattingResult<
     f.writeln("#include <cstdio>")?;
     f.writeln("#include <exception>")?;
     f.newline()?;
+    write_callback_failure_reporter(&mut f)?;
 
     namespace(&mut f, &lib.settings.c_ffi_prefix, |f| {
         write_friend_classes(lib, f)
@@ -1273,6 +1274,32 @@ fn write_callback_function(
     f.writeln("},")
 }
 
+/// write the function that reports a callback that threw
+///
+/// Its name contains `oo_bindgen`, which schema names can't, so no callback parameter shadows it,
+/// and it uses `stderr` outside the callbacks, where no parameter named `stderr` can shadow that.
+fn write_callback_failure_reporter(f: &mut dyn Printer) -> FormattingResult<()> {
+    f.writeln("namespace {")?;
+    f.newline()?;
+    f.writeln(
+        "void oo_bindgen_report_callback_failure(const char* callback, const char* what) noexcept",
+    )?;
+    blocked(f, |f| {
+        f.writeln("if (what) {")?;
+        indented(f, |f| {
+            f.writeln("std::fprintf(stderr, \"C++ callback %s failed: %s\\n\", callback, what);")
+        })?;
+        f.writeln("} else {")?;
+        indented(f, |f| {
+            f.writeln("std::fprintf(stderr, \"C++ callback %s failed with an unknown exception\\n\", callback);")
+        })?;
+        f.writeln("}")
+    })?;
+    f.newline()?;
+    f.writeln("}")?;
+    f.newline()
+}
+
 /// close the `try` of a callback, printing the exception and returning the callback's fallback
 fn write_callback_catch(
     f: &mut dyn Printer,
@@ -1284,13 +1311,13 @@ fn write_callback_catch(
     f.writeln("} catch (const std::exception& _ex) {")?;
     indented(f, |f| {
         f.writeln(&format!(
-            "std::fprintf(stderr, \"C++ callback {name} failed: %s\\n\", _ex.what());"
+            "oo_bindgen_report_callback_failure(\"{name}\", _ex.what());"
         ))
     })?;
     f.writeln("} catch (...) {")?;
     indented(f, |f| {
         f.writeln(&format!(
-            "std::fprintf(stderr, \"C++ callback {name} failed with an unknown exception\\n\");"
+            "oo_bindgen_report_callback_failure(\"{name}\", nullptr);"
         ))
     })?;
     f.writeln("}")?;

@@ -52,6 +52,31 @@ namespace foo.Tests
             }
         }
 
+        class UnprintableException : Exception
+        {
+            public override string ToString()
+            {
+                throw new InvalidOperationException("ToString failed on purpose");
+            }
+        }
+
+        class UnprintableFailure : ICallbackInterface
+        {
+            public uint OnValue(uint value) { throw new UnprintableException(); }
+            public TimeSpan OnDuration(TimeSpan value) { return value; }
+            public void OnNames(Names names) {}
+            public void OnSeveralNames(ICollection<Names> names) {}
+        }
+
+        [Fact]
+        public void UnprintableExceptionReturnsItsFallback()
+        {
+            // reporting the failure calls ToString(), which throws again inside the catch block
+            var source = new CallbackSource();
+            source.SetInterface(new UnprintableFailure());
+            Assert.Equal(uint.MaxValue, source.SetValue(76));
+        }
+
         [Fact]
         public void ThrowingCallbackReturnsItsFallback()
         {

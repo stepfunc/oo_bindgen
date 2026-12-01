@@ -3,6 +3,29 @@ using System.Runtime.InteropServices;
 
 namespace Helpers
 {
+    internal static class OoBindgenCallbackFailure
+    {
+        // reports a callback that threw, which must not throw either since the exception would
+        // terminate the process: the exception's ToString() and the error writer can both fail
+        internal static void Report(string callback, Exception ex)
+        {
+            try
+            {
+                global::System.Console.Error.WriteLine("C# callback " + callback + " failed: " + ex);
+            }
+            catch
+            {
+                try
+                {
+                    global::System.Console.Error.WriteLine("C# callback " + callback + " failed");
+                }
+                catch
+                {
+                }
+            }
+        }
+    }
+
     internal static class RustString
     {
         internal static IntPtr ToNative(string value)

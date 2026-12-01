@@ -17,7 +17,7 @@ pub(crate) fn echo_name_collision(
         from_raw: env.from_raw,
     };
     listener.on_value(env);
-    listener.to_rust();
+    listener.to_rust(crate::ffi::Console::Output);
     listener.cast_local();
     copy
 }

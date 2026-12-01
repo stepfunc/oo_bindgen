@@ -404,7 +404,7 @@ pub(crate) fn generate(
                     f.writeln("catch (Exception _ex)")?;
                     blocked(f, |f| {
                         f.writeln(&format!(
-                            "Console.Error.WriteLine($\"C# callback {interface_name}.{} failed: {{_ex}}\");",
+                            "global::Helpers.OoBindgenCallbackFailure.Report(\"{interface_name}.{}\", _ex);",
                             cb.name.camel_case()
                         ))?;
                         write_fallback_return(f, interface.name(), cb)

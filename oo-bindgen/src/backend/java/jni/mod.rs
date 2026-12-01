@@ -310,3 +310,26 @@ fn local_type(sig: SigType) -> String {
         x => format!("{}<'local>", x.rust_path()),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    /// the generated bindings are primed by construction, but the copied ones are listed by hand
+    #[test]
+    fn primes_every_binding_of_the_copied_java_module() {
+        let source = include_str!("copy/java.rs");
+        let mut bound: Vec<&str> = source
+            .split("jni::bind_java_type! {")
+            .skip(1)
+            .filter_map(|x| x.trim_start().strip_prefix("pub(crate) "))
+            .filter_map(|x| x.split_whitespace().next())
+            .collect();
+        let mut primed: Vec<&str> = source
+            .lines()
+            .filter_map(|x| x.trim().strip_suffix("API::get(env, context)?;"))
+            .collect();
+        bound.sort_unstable();
+        primed.sort_unstable();
+        assert!(!bound.is_empty());
+        assert_eq!(bound, primed);
+    }
+}

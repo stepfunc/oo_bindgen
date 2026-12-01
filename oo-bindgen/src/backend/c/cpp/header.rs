@@ -441,89 +441,6 @@ where
     f.newline()
 }
 
-trait ToConstantCpp {
-    fn to_constant_cpp(&self) -> String;
-}
-
-impl ToConstantCpp for PrimitiveValue {
-    fn to_constant_cpp(&self) -> String {
-        match self {
-            PrimitiveValue::Bool(x) => x.to_string(),
-            PrimitiveValue::U8(x) => x.to_string(),
-            PrimitiveValue::S8(x) => x.to_string(),
-            PrimitiveValue::U16(x) => x.to_string(),
-            PrimitiveValue::S16(x) => x.to_string(),
-            PrimitiveValue::U32(x) => x.to_string(),
-            PrimitiveValue::S32(x) => x.to_string(),
-            PrimitiveValue::U64(x) => x.to_string(),
-            PrimitiveValue::S64(x) => x.to_string(),
-            PrimitiveValue::Float(x) => x.to_string(),
-            PrimitiveValue::Double(x) => x.to_string(),
-        }
-    }
-}
-
-impl ToConstantCpp for DurationValue {
-    fn to_constant_cpp(&self) -> String {
-        match self {
-            DurationValue::Milliseconds(x) => format!("std::chrono::milliseconds({x})"),
-            DurationValue::Seconds(x) => format!("std::chrono::Duration::seconds({x})"),
-        }
-    }
-}
-
-impl ToConstantCpp for EnumValue {
-    fn to_constant_cpp(&self) -> String {
-        format!("{}::{}", self.handle.core_cpp_type(), self.variant.name)
-    }
-}
-
-impl ToConstantCpp for BasicValue {
-    fn to_constant_cpp(&self) -> String {
-        match self {
-            BasicValue::Primitive(x) => x.to_constant_cpp(),
-            BasicValue::Duration(x) => x.to_constant_cpp(),
-            BasicValue::Enum(x) => x.to_constant_cpp(),
-        }
-    }
-}
-
-impl ToConstantCpp for ZeroParameterStructInitializer {
-    fn to_constant_cpp(&self) -> String {
-        match self.initializer.initializer_type {
-            InitializerType::Normal => format!("{}()", self.handle.core_cpp_type()),
-            InitializerType::Static => format!(
-                "{}::{}()",
-                self.handle.core_cpp_type(),
-                self.initializer.name
-            ),
-        }
-    }
-}
-
-trait TryToConstantCpp {
-    fn try_to_constant_cpp(&self) -> Option<String>;
-}
-
-impl<T> TryToConstantCpp for T
-where
-    T: ToConstantCpp,
-{
-    fn try_to_constant_cpp(&self) -> Option<String> {
-        Some(self.to_constant_cpp())
-    }
-}
-
-impl TryToConstantCpp for DefaultCallbackReturnValue {
-    fn try_to_constant_cpp(&self) -> Option<String> {
-        match self {
-            DefaultCallbackReturnValue::Void => None,
-            DefaultCallbackReturnValue::Basic(x) => x.try_to_constant_cpp(),
-            DefaultCallbackReturnValue::InitializedStruct(x) => x.try_to_constant_cpp(),
-        }
-    }
-}
-
 fn print_interface(
     f: &mut dyn Printer,
     handle: &Handle<Interface<Validated>>,
@@ -555,7 +472,7 @@ fn print_interface(
             let default_value = cb
                 .default_implementation
                 .as_ref()
-                .map(|v| v.try_to_constant_cpp());
+                .map(|v| callback_value_cpp(v, ""));
 
             doxygen(f, |f| {
                 print_cpp_doc(f, &cb.doc)?;

@@ -30,8 +30,10 @@ impl ConstantReturnValue for PrimitiveValue {
             PrimitiveValue::S32(x) => x.to_string(),
             PrimitiveValue::U64(x) => x.to_string(),
             PrimitiveValue::S64(x) => x.to_string(),
-            PrimitiveValue::Float(x) => x.to_string(),
-            PrimitiveValue::Double(x) => x.to_string(),
+            // Debug keeps an exponent rather than spelling 1e300 as an integer, and the suffix
+            // keeps a fraction like 1.5 from being a double that doesn't convert to float
+            PrimitiveValue::Float(x) => format!("{x:?}F"),
+            PrimitiveValue::Double(x) => format!("{x:?}D"),
         }
     }
 }

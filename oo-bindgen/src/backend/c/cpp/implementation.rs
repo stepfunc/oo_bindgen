@@ -1311,18 +1311,8 @@ fn write_callback_catch(
     })?;
     f.writeln("}")?;
     if let Some(t) = cb.return_type.get_value() {
-        let value = match &cb.fallback {
-            DefaultCallbackReturnValue::Basic(x) => basic_fallback_c(x, &t.to_c_type()),
-            DefaultCallbackReturnValue::InitializedStruct(_) => {
-                let namespace = format!("::{}::", interface.settings.c_ffi_prefix);
-                let value = callback_value_cpp(&cb.fallback, &namespace)
-                    .ok_or_else(|| format!("callback {name} has no struct fallback"))?;
-                t.to_native_callback_return_value(value)
-            }
-            DefaultCallbackReturnValue::Void => {
-                return Err(format!("callback {name} returns a value but has no fallback").into())
-            }
-        };
+        let value = callback_fallback_c(&cb.fallback, &t.to_c_type())
+            .ok_or_else(|| format!("callback {name} returns a value but has no fallback"))?;
         f.writeln(&format!("return {value};"))?;
     }
     Ok(())

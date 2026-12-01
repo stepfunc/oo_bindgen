@@ -199,10 +199,8 @@ fn get_default_value(default: &ValidatedDefaultValue) -> String {
         ValidatedDefaultValue::String(x) => format!("\"{x}\""),
         ValidatedDefaultValue::DefaultStruct(handle, _, name) => {
             format!(
-                "{}_{}_{}()",
-                handle.settings().c_ffi_prefix,
-                handle.name(),
-                name
+                "{}()",
+                initializer_function(handle.settings(), handle.name(), name)
             )
         }
     }
@@ -229,6 +227,15 @@ fn get_default_value_doc(default: &ValidatedDefaultValue) -> String {
             format!("Default @ref {}", handle.to_c_type())
         }
     }
+}
+
+/// name of the C function that the header defines for an initializer of a public struct
+pub(crate) fn initializer_function(
+    settings: &LibrarySettings,
+    struct_name: &Name,
+    initializer: &Name,
+) -> String {
+    format!("{}_{struct_name}_{initializer}", settings.c_ffi_prefix)
 }
 
 fn write_struct_initializer<T>(
@@ -278,11 +285,9 @@ where
         .join(", ");
 
     f.writeln(&format!(
-        "static {} {}_{}_{}({})",
+        "static {} {}({})",
         handle.to_c_type(),
-        handle.declaration.inner.settings.c_ffi_prefix,
-        handle.name(),
-        initializer.name,
+        initializer_function(handle.settings(), handle.name(), &initializer.name),
         params
     ))?;
 

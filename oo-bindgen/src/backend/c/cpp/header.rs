@@ -470,10 +470,7 @@ fn print_interface(
                 .collect::<Vec<String>>()
                 .join(", ");
 
-            let default_value = cb
-                .default_implementation
-                .as_ref()
-                .map(|v| callback_value_cpp(v, ""));
+            let default_value = cb.default_implementation.as_ref().map(callback_value_cpp);
 
             doxygen(f, |f| {
                 print_cpp_doc(f, &cb.doc)?;

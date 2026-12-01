@@ -154,7 +154,9 @@ pub(crate) fn from_list<T>(
         Create::Empty(create) => unsafe { create() },
         Create::WithReserve(create) => {
             let size = list.size(env)?;
-            unsafe { create(size as u32) }
+            let size = <u32 as std::convert::TryFrom<i32>>::try_from(size)
+                .map_err(|_| Error::ParseFailed(format!("List.size() returned {size}")))?;
+            unsafe { create(size) }
         }
     };
     let collection = NativeCollection { inner, destroy };

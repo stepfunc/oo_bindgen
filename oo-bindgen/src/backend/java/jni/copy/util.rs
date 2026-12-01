@@ -1,3 +1,10 @@
+//! Runtime support for the generated bindings
+//!
+//! Like the C, C++ and .NET bindings, the generated code trusts what the native library hands
+//! it: C strings, iterators, collections and the contexts of interfaces are valid for as long as
+//! the native library's documentation says. The `unsafe` blocks here and in the generated code
+//! rely on that contract.
+
 use std::ffi::c_void;
 use std::io::Write;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -204,19 +211,19 @@ pub(crate) extern "C" fn drop_context(ctx: *mut c_void) {
 /// pending by the callback selects the fallback even if the call returned a value.
 ///
 /// `ctx` is the context that the native library passes to the callbacks of an interface whose
-/// Java implementation, an instance of `T`, is passed to `call`.
+/// Java implementation, an instance of `T`, is lent to `call`.
 pub(crate) fn call_java<T: Reference, R>(
     callback: &str,
     ctx: *mut c_void,
     fallback: R,
-    call: impl for<'local> FnOnce(&mut Env<'local>, T::Kind<'local>) -> Result<R>,
+    call: impl for<'local> FnOnce(&mut Env<'local>, &T::Kind<'local>) -> Result<R>,
 ) -> R {
     let outcome = catch_unwind(AssertUnwindSafe(|| -> Result<Option<R>> {
         JavaVM::singleton()?.attach_current_thread(|env| {
             // safety: the context is a global reference to an instance of T from `new_context`,
-            // which outlives the call
+            // which outlives the call, and `call` only borrows this view of it
             let this = unsafe { T::kind_from_raw(ctx.cast()) };
-            let result = catch_unwind(AssertUnwindSafe(|| call(env, this)));
+            let result = catch_unwind(AssertUnwindSafe(|| call(env, &this)));
             let threw = describe_exception(env);
             Ok(match result {
                 Err(payload) => {

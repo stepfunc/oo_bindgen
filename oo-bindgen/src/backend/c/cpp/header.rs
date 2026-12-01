@@ -22,6 +22,7 @@ pub(crate) fn generate_header(lib: &Library, path: &Path) -> FormattingResult<()
     f.writeln("#include <cstdint>")?;
     f.writeln("#include <stdexcept>")?;
     f.writeln("#include <chrono>")?;
+    f.writeln("#include <limits>")?;
     f.writeln("#include <memory>")?;
     f.writeln("#include <vector>")?;
     f.newline()?;

@@ -16,6 +16,20 @@ pub(crate) fn callback_value_cpp(
     }
 }
 
+/// C expression of a basic callback fallback, in the callback's C return type `c_type`
+///
+/// The value is written as the C type directly rather than converted from its C++ type, so that
+/// returning it can't fail or overflow, e.g. a duration that `std::chrono` can't represent.
+pub(crate) fn basic_fallback_c(value: &BasicValue, c_type: &str) -> String {
+    match value {
+        BasicValue::Primitive(x) => primitive_value(x),
+        BasicValue::Duration(DurationValue::Milliseconds(x) | DurationValue::Seconds(x)) => {
+            format!("{x}ull")
+        }
+        BasicValue::Enum(x) => format!("static_cast<{c_type}>({})", x.variant.value),
+    }
+}
+
 fn basic_value(value: &BasicValue, namespace: &str) -> String {
     match value {
         BasicValue::Primitive(x) => primitive_value(x),
@@ -31,20 +45,35 @@ fn basic_value(value: &BasicValue, namespace: &str) -> String {
     }
 }
 
+/// a literal of the primitive's C and C++ type, written so that compilers don't warn about it
 fn primitive_value(value: &PrimitiveValue) -> String {
-    match value {
+    match *value {
         PrimitiveValue::Bool(x) => x.to_string(),
         PrimitiveValue::U8(x) => x.to_string(),
         PrimitiveValue::S8(x) => x.to_string(),
         PrimitiveValue::U16(x) => x.to_string(),
         PrimitiveValue::S16(x) => x.to_string(),
-        PrimitiveValue::U32(x) => x.to_string(),
+        PrimitiveValue::U32(x) => format!("{x}u"),
+        // the magnitude of the minimum doesn't fit the type, so negating a literal can't spell it
+        PrimitiveValue::S32(i32::MIN) => "INT32_MIN".to_string(),
         PrimitiveValue::S32(x) => x.to_string(),
-        PrimitiveValue::U64(x) => x.to_string(),
-        PrimitiveValue::S64(x) => x.to_string(),
-        // Debug keeps an exponent, while Display spells 1e300 as an integer too large for C++
-        PrimitiveValue::Float(x) => format!("{x:?}"),
-        PrimitiveValue::Double(x) => format!("{x:?}"),
+        PrimitiveValue::U64(x) => format!("{x}ull"),
+        PrimitiveValue::S64(i64::MIN) => "INT64_MIN".to_string(),
+        PrimitiveValue::S64(x) => format!("{x}ll"),
+        PrimitiveValue::Float(x) => float_value(f64::from(x), "float", "f"),
+        PrimitiveValue::Double(x) => float_value(x, "double", ""),
+    }
+}
+
+fn float_value(x: f64, ty: &str, suffix: &str) -> String {
+    if x.is_nan() {
+        format!("std::numeric_limits<{ty}>::quiet_NaN()")
+    } else if x.is_infinite() {
+        let sign = if x < 0.0 { "-" } else { "" };
+        format!("{sign}std::numeric_limits<{ty}>::infinity()")
+    } else {
+        // Debug keeps an exponent and a decimal point, while Display spells 1e300 as an integer
+        format!("{x:?}{suffix}")
     }
 }
 

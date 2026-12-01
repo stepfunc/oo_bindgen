@@ -9,6 +9,7 @@ mod constants;
 mod duration;
 mod enums;
 mod error;
+mod fallback;
 mod integer;
 mod interface_defaults;
 mod iterator;
@@ -67,6 +68,7 @@ pub fn build_lib() -> BackTraced<Library> {
     duration::define(&mut builder)?;
     enums::define(&mut builder)?;
     error::define(&mut builder)?;
+    fallback::define(&mut builder)?;
     integer::define(&mut builder)?;
     interface_defaults::define(&mut builder)?;
     iterator::define(&mut builder)?;

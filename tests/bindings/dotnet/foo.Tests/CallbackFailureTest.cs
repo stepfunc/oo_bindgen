@@ -90,5 +90,29 @@ namespace foo.Tests
             callbacks.throwing = false;
             Assert.Equal(42, DefaultInterfaceTest.GetWrappedNumber(callbacks).Num);
         }
-    }
+    
+        class FailingFallbackValues : IFallbackValues
+        {
+            static Exception Fail() { return new InvalidOperationException("failed on purpose"); }
+            public ulong GetU64() { throw Fail(); }
+            public long GetS64() { throw Fail(); }
+            public int GetS32() { throw Fail(); }
+            public bool GetBool() { throw Fail(); }
+            public TimeSpan GetMs() { throw Fail(); }
+            public TimeSpan GetS() { throw Fail(); }
+            public float GetNan() { throw Fail(); }
+            public double GetNegInf() { throw Fail(); }
+            public float GetFrac() { throw Fail(); }
+            public FallbackEnum GetEnum() { throw Fail(); }
+            public double GetDefaultNan() { throw Fail(); }
+            public ulong GetDefaultU64() { throw Fail(); }
+        }
+
+        [Fact]
+        public void FallbacksReachNativeCodeUnchanged()
+        {
+            // e.g. durations that TimeSpan can't represent, NaN and the integer extremes
+            Assert.Equal(0u, FallbackChecker.Check(new FailingFallbackValues()));
+        }
+}
 }

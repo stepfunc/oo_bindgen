@@ -80,10 +80,37 @@ static void callback_returning_an_invalid_value_returns_its_fallback()
     assert(foo::DefaultInterfaceTest::get_switch_pos(instance) == foo::SwitchPosition::on);
 }
 
+class FailingFallbackValues final : public foo::FallbackValues {
+    [[noreturn]] static void fail() { throw std::runtime_error("failed on purpose"); }
+
+public:
+    uint64_t get_u64() override { fail(); }
+    int64_t get_s64() override { fail(); }
+    int32_t get_s32() override { fail(); }
+    bool get_bool() override { fail(); }
+    std::chrono::steady_clock::duration get_ms() override { fail(); }
+    std::chrono::steady_clock::duration get_s() override { fail(); }
+    float get_nan() override { fail(); }
+    double get_neg_inf() override { fail(); }
+    float get_frac() override { fail(); }
+    foo::FallbackEnum get_enum() override { fail(); }
+    double get_default_nan() override { fail(); }
+    uint64_t get_default_u64() override { fail(); }
+};
+
+static void fallbacks_reach_native_code_unchanged()
+{
+    // e.g. durations that std::chrono can't represent, NaN and the integer extremes
+    FailingFallbackValues instance;
+    const auto wrong = foo::FallbackChecker::check(instance);
+    assert(wrong == 0);
+}
+
 void callback_failure_tests()
 {
     throwing_callback_returns_its_fallback();
     throwing_void_callback_returns_to_native_code();
     throwing_callback_with_default_returns_the_default();
     callback_returning_an_invalid_value_returns_its_fallback();
+    fallbacks_reach_native_code_unchanged();
 }

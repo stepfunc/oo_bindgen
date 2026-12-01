@@ -30,11 +30,39 @@ impl ConstantReturnValue for PrimitiveValue {
             PrimitiveValue::S32(x) => x.to_string(),
             PrimitiveValue::U64(x) => x.to_string(),
             PrimitiveValue::S64(x) => x.to_string(),
-            // Debug keeps an exponent rather than spelling 1e300 as an integer, and the suffix
-            // keeps a fraction like 1.5 from being a double that doesn't convert to float
-            PrimitiveValue::Float(x) => format!("{x:?}F"),
-            PrimitiveValue::Double(x) => format!("{x:?}D"),
+            PrimitiveValue::Float(x) => float_value(f64::from(*x), "float", "F"),
+            PrimitiveValue::Double(x) => float_value(*x, "double", "D"),
         }
+    }
+}
+
+fn float_value(x: f64, ty: &str, suffix: &str) -> String {
+    if x.is_nan() {
+        format!("{ty}.NaN")
+    } else if x.is_infinite() {
+        let sign = if x < 0.0 { "Negative" } else { "Positive" };
+        format!("{ty}.{sign}Infinity")
+    } else {
+        // Debug keeps an exponent rather than spelling 1e300 as an integer, and the suffix
+        // keeps a fraction like 1.5 from being a double that doesn't convert to float
+        format!("{x:?}{suffix}")
+    }
+}
+
+/// C# expression of a basic callback fallback in the native type of the callback's return value
+///
+/// The value is written as the native type directly rather than converted from its managed type,
+/// so that returning it can't fail, e.g. a duration that `TimeSpan` can't represent.
+fn basic_fallback_native(value: &BasicValue) -> String {
+    match value {
+        // the native type of a bool is a byte
+        BasicValue::Primitive(PrimitiveValue::Bool(x)) => u8::from(*x).to_string(),
+        BasicValue::Primitive(x) => x.get_constant_return_value(),
+        BasicValue::Duration(DurationValue::Milliseconds(x) | DurationValue::Seconds(x)) => {
+            format!("{x}UL")
+        }
+        // a C# enum is its own native type
+        BasicValue::Enum(x) => x.get_constant_return_value(),
     }
 }
 
@@ -427,22 +455,34 @@ fn write_fallback_return(
         None => return Ok(()),
         Some(x) => x,
     };
-    let value = cb.fallback.try_get_constant_return_value().ok_or_else(|| {
-        format!(
+    // a typed variable lets constants like 255 convert implicitly to the return type
+    match &cb.fallback {
+        DefaultCallbackReturnValue::Basic(x) => {
+            f.writeln(&format!(
+                "{} _fallback = {};",
+                return_type.get_native_type(),
+                basic_fallback_native(x)
+            ))?;
+            f.writeln("return _fallback;")
+        }
+        DefaultCallbackReturnValue::InitializedStruct(x) => {
+            f.writeln(&format!(
+                "{} _fallback = {};",
+                return_type.get_dotnet_type(),
+                x.get_constant_return_value()
+            ))?;
+            let native = return_type
+                .convert_to_native("_fallback")
+                .unwrap_or_else(|| "_fallback".to_string());
+            f.writeln(&format!("return {native};"))
+        }
+        DefaultCallbackReturnValue::Void => Err(format!(
             "callback {}.{} returns a value but has no fallback",
             interface.camel_case(),
             cb.name.camel_case()
         )
-    })?;
-    // a typed variable lets constants like 255 convert implicitly to the return type
-    f.writeln(&format!(
-        "{} _fallback = {value};",
-        return_type.get_dotnet_type()
-    ))?;
-    let native = return_type
-        .convert_to_native("_fallback")
-        .unwrap_or_else(|| "_fallback".to_string());
-    f.writeln(&format!("return {native};"))
+        .into()),
+    }
 }
 
 pub(crate) fn generate_interface_implementation(

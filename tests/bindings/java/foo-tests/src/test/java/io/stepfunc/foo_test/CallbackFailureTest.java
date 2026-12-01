@@ -4,9 +4,13 @@ import io.stepfunc.foo.CallbackInterface;
 import io.stepfunc.foo.CallbackSource;
 import io.stepfunc.foo.DefaultInterfaceTest;
 import io.stepfunc.foo.DefaultedInterface;
+import io.stepfunc.foo.FallbackChecker;
+import io.stepfunc.foo.FallbackEnum;
+import io.stepfunc.foo.FallbackValues;
 import io.stepfunc.foo.Names;
 import io.stepfunc.foo.WrappedNumber;
 import org.joou.UInteger;
+import org.joou.ULong;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
@@ -88,5 +92,27 @@ class CallbackFailureTest {
     void throwingCallbackWithDefaultReturnsTheDefault() {
         // the default implementation returns 42, while a zeroed struct would hold 0
         assertThat(DefaultInterfaceTest.getWrappedNumber(new FailingDefaults()).num).isEqualTo(42);
+    }
+
+    static class FailingFallbackValues implements FallbackValues {
+        static RuntimeException fail() { return new RuntimeException("failed on purpose"); }
+        @Override public ULong getU64() { throw fail(); }
+        @Override public long getS64() { throw fail(); }
+        @Override public int getS32() { throw fail(); }
+        @Override public boolean getBool() { throw fail(); }
+        @Override public Duration getMs() { throw fail(); }
+        @Override public Duration getS() { throw fail(); }
+        @Override public float getNan() { throw fail(); }
+        @Override public double getNegInf() { throw fail(); }
+        @Override public float getFrac() { throw fail(); }
+        @Override public FallbackEnum getEnum() { throw fail(); }
+        @Override public double getDefaultNan() { throw fail(); }
+        @Override public ULong getDefaultU64() { throw fail(); }
+    }
+
+    @Test
+    void fallbacksReachNativeCodeUnchanged() {
+        // e.g. durations that java.time.Duration can't represent, NaN and the integer extremes
+        assertThat(FallbackChecker.check(new FailingFallbackValues())).isEqualTo(uint(0));
     }
 }

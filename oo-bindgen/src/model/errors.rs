@@ -144,7 +144,7 @@ pub(crate) enum BindingErrorVariant {
     )]
     CallbackFallbackAlreadyDefined { callback_name: Name },
     #[error(
-        "Callback '{}' can't return struct '{}', which contains a string: nothing would own the string once the callback returns",
+        "Callback '{}' can't return struct '{}', or a struct that contains it, since it has a string: nothing would own the string once the callback returns",
         callback_name,
         struct_name
     )]
@@ -153,7 +153,7 @@ pub(crate) enum BindingErrorVariant {
         struct_name: Name,
     },
     #[error(
-        "Callback '{}' can't return opaque struct '{}', which bindings can't construct as a default or fallback",
+        "Callback '{}' can't return opaque struct '{}', or a struct that contains it, since bindings can't construct it as a default or fallback",
         callback_name,
         struct_name
     )]

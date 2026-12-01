@@ -16,6 +16,9 @@ pub(crate) fn generate_cpp_file(lib: &Library, path: &Path) -> FormattingResult<
     f.writeln(&format!("#include \"{}.h\"", lib.settings.name))?;
     f.writeln(&format!("#include \"{}.hpp\"", lib.settings.name))?;
     f.newline()?;
+    f.writeln("#include <cstdio>")?;
+    f.writeln("#include <exception>")?;
+    f.newline()?;
 
     namespace(&mut f, &lib.settings.c_ffi_prefix, |f| {
         write_friend_classes(lib, f)
@@ -1234,35 +1237,73 @@ fn write_callback_function(
         cb.return_type.to_c_type()
     ))?;
     indented(f, |f| {
-        for arg in &cb.arguments {
-            if arg.arg_type.requires_shadow_parameter() {
-                f.writeln(&format!(
-                    "auto _{} = {};",
-                    arg.name,
-                    arg.arg_type.to_cpp_callback_argument(arg.name.to_string())
-                ))?;
+        // an exception that unwinds into native code is undefined behavior
+        f.writeln("try {")?;
+        indented(f, |f| {
+            for arg in &cb.arguments {
+                if arg.arg_type.requires_shadow_parameter() {
+                    f.writeln(&format!(
+                        "auto _{} = {};",
+                        arg.name,
+                        arg.arg_type.to_cpp_callback_argument(arg.name.to_string())
+                    ))?;
+                }
             }
-        }
 
-        let function = format!("reinterpret_cast<{}*>(ctx)->{}", cpp_type, cb.name);
-        match &cb.return_type.get_value() {
-            None => {
-                f.writeln(&format!("{function}("))?;
-                indented(f, |f| write_invocation_lines(f, cb))?;
-                f.writeln(");")
+            let function = format!("reinterpret_cast<{}*>(ctx)->{}", cpp_type, cb.name);
+            match &cb.return_type.get_value() {
+                None => {
+                    f.writeln(&format!("{function}("))?;
+                    indented(f, |f| write_invocation_lines(f, cb))?;
+                    f.writeln(");")
+                }
+                Some(t) => {
+                    f.writeln(&format!("auto _cpp_return = {function}("))?;
+                    indented(f, |f| write_invocation_lines(f, cb))?;
+                    f.writeln(");")?;
+                    f.writeln(&format!(
+                        "return {};",
+                        t.to_native_callback_return_value("_cpp_return".to_string())
+                    ))
+                }
             }
-            Some(t) => {
-                f.writeln(&format!("auto _cpp_return = {function}("))?;
-                indented(f, |f| write_invocation_lines(f, cb))?;
-                f.writeln(");")?;
-                f.writeln(&format!(
-                    "return {};",
-                    t.to_native_callback_return_value("_cpp_return".to_string())
-                ))
-            }
-        }
+        })?;
+        write_callback_catch(f, interface, cb)
     })?;
     f.writeln("},")
+}
+
+/// close the `try` of a callback, printing the exception and returning the callback's fallback
+fn write_callback_catch(
+    f: &mut dyn Printer,
+    interface: &Handle<Interface<Validated>>,
+    cb: &CallbackFunction<Validated>,
+) -> FormattingResult<()> {
+    let name = format!("{}::{}", interface.core_cpp_type(), cb.name);
+
+    f.writeln("} catch (const std::exception& _ex) {")?;
+    indented(f, |f| {
+        f.writeln(&format!(
+            "std::fprintf(stderr, \"C++ callback {name} failed: %s\\n\", _ex.what());"
+        ))
+    })?;
+    f.writeln("} catch (...) {")?;
+    indented(f, |f| {
+        f.writeln(&format!(
+            "std::fprintf(stderr, \"C++ callback {name} failed with an unknown exception\\n\");"
+        ))
+    })?;
+    f.writeln("}")?;
+    if let Some(t) = cb.return_type.get_value() {
+        let namespace = format!("::{}::", interface.settings.c_ffi_prefix);
+        let value = callback_value_cpp(&cb.fallback, &namespace)
+            .ok_or_else(|| format!("callback {name} returns a value but has no fallback"))?;
+        f.writeln(&format!(
+            "return {};",
+            t.to_native_callback_return_value(value)
+        ))?;
+    }
+    Ok(())
 }
 
 fn write_cpp_interface_to_native_conversion(

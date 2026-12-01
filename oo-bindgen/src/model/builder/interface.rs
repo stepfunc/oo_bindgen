@@ -164,6 +164,13 @@ impl<'a> CallbackFunctionBuilder<'a> {
         t: T,
         d: D,
     ) -> BindResult<Self> {
+        // a default that returns nothing already declared the callback void
+        if self.default_implementation.is_some() {
+            return Err(BindingErrorVariant::ReturnTypeAlreadyDefined {
+                func_name: self.name,
+            }
+            .into());
+        }
         self.return_type.set(&self.name, t.into(), d.into())?;
         Ok(self)
     }
@@ -178,15 +185,12 @@ impl<'a> CallbackFunctionBuilder<'a> {
     ) -> BindResult<Self> {
         let default: DefaultCallbackReturnValue = t.into();
 
-        let mut ret = if let Some(return_type) = default.get_callback_return_value() {
-            // first, try to set the return type to ensure it hasn't previously been set
-            self.returns(return_type, d)?
-        } else {
-            self
+        let Some(return_type) = default.get_callback_return_value() else {
+            return self.returns_nothing_by_default();
         };
-
+        // first, try to set the return type to ensure it hasn't previously been set
+        let mut ret = self.returns(return_type, d)?;
         ret.default_implementation = Some(default);
-
         Ok(ret)
     }
 
@@ -225,7 +229,8 @@ impl<'a> CallbackFunctionBuilder<'a> {
         }
 
         let value: DefaultCallbackReturnValue = value.into();
-        if value.get_callback_return_value().as_ref() != self.return_type.get_value() {
+        let declared = self.return_type.get_value();
+        if declared.is_none() || value.get_callback_return_value().as_ref() != declared {
             return Err(BindingErrorVariant::CallbackFallbackTypeMismatch {
                 callback_name: self.name,
             }
@@ -237,7 +242,7 @@ impl<'a> CallbackFunctionBuilder<'a> {
     }
 
     pub fn end_callback(mut self) -> BindResult<InterfaceBuilder<'a>> {
-        // the fallback or default could have been declared before the return type
+        // the builder methods keep the return type, the default and the fallback consistent
         let fallback = match self
             .fallback
             .or_else(|| self.default_implementation.clone())
@@ -252,12 +257,6 @@ impl<'a> CallbackFunctionBuilder<'a> {
                 .into())
             }
         };
-        if fallback.get_callback_return_value().as_ref() != self.return_type.get_value() {
-            return Err(BindingErrorVariant::CallbackFallbackTypeMismatch {
-                callback_name: self.name,
-            }
-            .into());
-        }
 
         let cb = CallbackFunction {
             name: self.name,
@@ -344,14 +343,10 @@ mod tests {
     }
 
     #[test]
-    fn rejects_a_void_fallback_declared_before_the_return_type() {
+    fn rejects_a_fallback_declared_before_the_return_type() {
         let mut lib = library();
         let err = begin_callback(&mut lib)
             .fallback_on_failure(DefaultCallbackReturnValue::Void)
-            .unwrap()
-            .returns(Primitive::U32, "value")
-            .unwrap()
-            .end_callback()
             .err()
             .unwrap();
         assert!(matches!(
@@ -361,19 +356,47 @@ mod tests {
     }
 
     #[test]
-    fn rejects_a_void_default_declared_before_the_return_type() {
+    fn rejects_a_return_type_after_a_void_default() {
         let mut lib = library();
         let err = begin_callback(&mut lib)
             .returns_nothing_by_default()
             .unwrap()
             .returns(Primitive::U32, "value")
-            .unwrap()
-            .end_callback()
             .err()
             .unwrap();
         assert!(matches!(
             err.inner,
-            BindingErrorVariant::CallbackFallbackTypeMismatch { .. }
+            BindingErrorVariant::ReturnTypeAlreadyDefined { .. }
+        ));
+    }
+
+    #[test]
+    fn rejects_a_void_default_after_the_return_type() {
+        let mut lib = library();
+        let err = callback(&mut lib)
+            .fallback_on_failure(PrimitiveValue::U32(42))
+            .unwrap()
+            .returns_with_default(DefaultCallbackReturnValue::Void, "nothing")
+            .err()
+            .unwrap();
+        assert!(matches!(
+            err.inner,
+            BindingErrorVariant::ReturnTypeAlreadyDefined { .. }
+        ));
+    }
+
+    #[test]
+    fn rejects_a_second_fallback() {
+        let mut lib = library();
+        let err = callback(&mut lib)
+            .fallback_on_failure(PrimitiveValue::U32(42))
+            .unwrap()
+            .fallback_on_failure(PrimitiveValue::U32(43))
+            .err()
+            .unwrap();
+        assert!(matches!(
+            err.inner,
+            BindingErrorVariant::CallbackFallbackAlreadyDefined { .. }
         ));
     }
 

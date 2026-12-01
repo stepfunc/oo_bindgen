@@ -28,13 +28,10 @@ pub(crate) fn on_load(
         let vm = unsafe { JavaVM::from_raw(vm) };
         vm.attach_current_thread(|env| {
             let class = env.find_class(native_functions)?;
+            // a null loader is the bootstrap loader, which `Loader` uses as is, while
+            // `LoaderContext::None` would try the thread's context loader first
             let loader = class.get_class_loader(env)?;
-            let context = if loader.is_null() {
-                LoaderContext::None
-            } else {
-                LoaderContext::Loader(&loader)
-            };
-            prime(env, &context)
+            prime(env, &LoaderContext::Loader(&loader))
         })
     }));
 

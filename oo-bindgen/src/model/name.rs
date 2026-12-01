@@ -263,6 +263,10 @@ const C_KEYWORDS: &[&str] = &[
     "volatile", "while",
 ];
 
+/// macros of the C standard library that some implementations expand to expressions, e.g. MSVC
+/// defines `stderr` as `(__acrt_iob_func(2))`, so they can't be used as identifiers in C or C++
+const C_LIBRARY_MACROS: &[&str] = &["stdin", "stdout", "stderr", "errno"];
+
 const CPP_KEYWORDS: &[&str] = &[
     "alignas",
     "alignof",
@@ -523,6 +527,10 @@ impl KeywordMap {
             map.insert(x, (x, "C"));
         }
 
+        for x in C_LIBRARY_MACROS {
+            map.insert(x, (x, "C"));
+        }
+
         for x in CPP_KEYWORDS {
             map.insert(x, (x, "C++"));
         }
@@ -571,6 +579,10 @@ mod tests {
         assert_eq!(
             Name::create("box").err().unwrap().error,
             NameError::reserved_identifier("box", "Rust")
+        );
+        assert_eq!(
+            Name::create("stderr").err().unwrap().error,
+            NameError::reserved_identifier("stderr", "C")
         );
     }
 

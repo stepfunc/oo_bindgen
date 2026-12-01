@@ -166,7 +166,11 @@ fn define_name_collision(lib: &mut LibraryBuilder) -> BackTraced<StaticMethod<Un
         .param("env", name_collision.clone(), "value")?
         .end_callback()?
         .begin_callback("to_rust", "named like a helper of the JNI bindings")?
-        .param("stderr", console, "named like the C standard error stream")?
+        .param(
+            "stream",
+            console,
+            "a value of an enum named like System.Console",
+        )?
         .end_callback()?
         .begin_callback("cast_local", "named like a method of jni's bindings")?
         .end_callback()?

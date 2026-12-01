@@ -1276,8 +1276,7 @@ fn write_callback_function(
 
 /// write the function that reports a callback that threw
 ///
-/// Its name contains `oo_bindgen`, which schema names can't, so no callback parameter shadows it,
-/// and it uses `stderr` outside the callbacks, where no parameter named `stderr` can shadow that.
+/// Its name contains `oo_bindgen`, which schema names can't, so no callback parameter shadows it.
 fn write_callback_failure_reporter(f: &mut dyn Printer) -> FormattingResult<()> {
     f.writeln("namespace {")?;
     f.newline()?;

@@ -75,13 +75,12 @@ impl<'a> Binding<'a> {
         ));
     }
 
-    /// bind a static native method to the Rust function at `path`, exported as `symbol`
+    /// bind a static native method to the Rust function at `path`
     pub(crate) fn static_native_method(
         &mut self,
         name: &str,
         params: Vec<SigType>,
         returns: Option<SigType>,
-        symbol: &str,
         path: &str,
     ) {
         let params = self.params(params);
@@ -90,7 +89,7 @@ impl<'a> Binding<'a> {
             Some(x) => self.types.add(&x),
         };
         self.native_methods.push(format!(
-            "static fn {name} {{ sig = ({params}) -> {returns}, name = \"{name}\", export = \"{symbol}\", fn = {path} }},"
+            "static fn {name} {{ sig = ({params}) -> {returns}, name = \"{name}\", fn = {path} }},"
         ));
     }
 
@@ -142,17 +141,26 @@ impl<'a> Binding<'a> {
 
 /// Every binding in the generated code, so that `JNI_OnLoad` can look each one up
 pub(crate) struct Bindings {
+    /// bindings with native methods, which looking up registers
+    natives: Vec<String>,
     apis: Vec<String>,
 }
 
 impl Bindings {
     pub(crate) fn new() -> Self {
-        Self { apis: Vec::new() }
+        Self {
+            natives: Vec::new(),
+            apis: Vec::new(),
+        }
     }
 
     pub(crate) fn write(&mut self, f: &mut dyn Printer, binding: Binding) -> FormattingResult<()> {
-        self.apis
-            .push(format!("crate::{}::{}API", binding.module, binding.rust));
+        let api = format!("crate::{}::{}API", binding.module, binding.rust);
+        if binding.native_methods.is_empty() {
+            self.apis.push(api);
+        } else {
+            self.natives.push(api);
+        }
 
         f.newline()?;
         f.writeln("jni::bind_java_type! {")?;
@@ -162,6 +170,10 @@ impl Bindings {
                 binding.rust, binding.java
             ))?;
             binding.types.write(f)?;
+            if !binding.native_methods.is_empty() {
+                // `JNI_OnLoad` registers them, so the JVM never looks up an exported symbol
+                f.writeln("native_methods_export = false,")?;
+            }
             if !binding.instance_of.is_empty() {
                 f.writeln(&format!(
                     "is_instance_of = {{ {} }},",
@@ -208,6 +220,10 @@ impl Bindings {
         f.writeln("/// look up the class, methods and fields of every binding")?;
         f.writeln("fn prime(_env: &mut jni::Env, _context: &jni::refs::LoaderContext) -> jni::errors::Result<()> {")?;
         indented(f, |f| {
+            // register the native methods before any other class is looked up
+            for api in &self.natives {
+                f.writeln(&format!("{api}::get(_env, _context)?;"))?;
+            }
             f.writeln("crate::java::prime(_env, _context)?;")?;
             for api in &self.apis {
                 f.writeln(&format!("{api}::get(_env, _context)?;"))?;

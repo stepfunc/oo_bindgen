@@ -1,6 +1,6 @@
 ### 0.9.0 ###
 * :wrench: The JNI generator targets jni 0.22 and binds Java types with its `bind_java_type!` and `native_method!` macros. The generated code no longer panics: a native method that fails throws a Java exception, and a Java callback that throws or fails prints the error to stderr and returns its fallback instead of aborting the process. `JNI_OnLoad` looks up every class with the class loader of the bindings and registers the native methods, throwing `UnsatisfiedLinkError` if a class is missing or a native method's signature doesn't match.
-* :beetle: The JNI symbol of a native method escapes underscores in its package, so a library whose name or group id contains an underscore can be loaded.
+* :beetle: Native methods are registered when the library loads instead of being looked up by their JNI symbols, which were wrong for a group id containing an underscore. Such a library can now be loaded.
 * :bell: Every callback that returns a value needs a fallback, the value returned to native code when the callback fails. Declare it with `fallback_on_failure()`. A default from `returns_with_default()` serves as the fallback.
 * :wrench: The JNI generator can convert an iterator of `bool`. See [#139](https://github.com/stepfunc/oo_bindgen/issues/139).
 * :shield: C# classes hold their native pointer in a `SafeHandle`, which P/Invoke keeps alive for the length of each call, and generated code keeps class arguments alive until a borrowed result is copied. The garbage collector could previously free an instance while native code was still using it.

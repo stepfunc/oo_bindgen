@@ -204,11 +204,6 @@ fn write_functions(
                 .map(|param| param.arg_type.sig_type())
                 .collect(),
             handle.return_type.get_value().map(|x| x.sig_type()),
-            &format!(
-                "Java_{}_NativeFunctions_{}",
-                jni_mangle(package),
-                jni_mangle(&handle.name)
-            ),
             &format!("crate::functions::{}", handle.name),
         );
         write_function(f, lib, config, handle)?;
@@ -313,40 +308,5 @@ fn local_type(sig: SigType) -> String {
     match sig {
         SigType::Primitive(x) => format!("jni::sys::{x}"),
         x => format!("{}<'local>", x.rust_path()),
-    }
-}
-
-/// escape a Java package or method name for the short name of a native method's JNI symbol
-fn jni_mangle(name: &str) -> String {
-    let mut mangled = String::new();
-    for c in name.chars() {
-        match c {
-            '.' => mangled.push('_'),
-            '_' => mangled.push_str("_1"),
-            ';' => mangled.push_str("_2"),
-            '[' => mangled.push_str("_3"),
-            c if c.is_ascii_alphanumeric() => mangled.push(c),
-            c => {
-                for unit in c.encode_utf16(&mut [0; 2]) {
-                    mangled.push_str(&format!("_0{unit:04x}"));
-                }
-            }
-        }
-    }
-    mangled
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn mangles_underscores_in_every_package_segment() {
-        assert_eq!(jni_mangle("io.step_func.my_lib"), "io_step_1func_my_1lib");
-    }
-
-    #[test]
-    fn mangles_non_ascii_characters_as_utf16() {
-        assert_eq!(jni_mangle("caf\u{e9}.\u{1f600}"), "caf_000e9__0d83d_0de00");
     }
 }

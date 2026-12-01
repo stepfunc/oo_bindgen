@@ -109,6 +109,7 @@ class CallbackFailureTest {
         @Override public FallbackEnum getEnum() { throw fail(); }
         @Override public double getDefaultNan() { throw fail(); }
         @Override public ULong getDefaultU64() { throw fail(); }
+        @Override public boolean getDefaultWithFallback() { throw fail(); }
         @Override public FallbackStruct getStruct() { throw fail(); }
     }
 

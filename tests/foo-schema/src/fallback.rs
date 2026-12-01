@@ -62,6 +62,10 @@ pub fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
         .begin_callback("get_default_u64", "default u64")?
         .returns_with_default(PrimitiveValue::U64(u64::MAX), "v")?
         .end_callback()?
+        .begin_callback("get_default_with_fallback", "default true, fallback false")?
+        .returns_with_default(PrimitiveValue::Bool(true), "v")?
+        .fallback_on_failure(PrimitiveValue::Bool(false))?
+        .end_callback()?
         .begin_callback("get_struct", "struct")?
         .returns(fallback_struct.clone(), "v")?
         .fallback_on_failure(fallback_struct.zero_parameter_initializer("special")?)?

@@ -20,6 +20,7 @@ pub(crate) fn check_fallback_values(cb: crate::ffi::FallbackValues) -> u32 {
         cb.get_enum() == Some(FallbackEnum::Nonzero),
         cb.get_default_nan().map(f64::is_nan) == Some(true),
         cb.get_default_u64() == Some(u64::MAX),
+        cb.get_default_with_fallback() == Some(false),
         field(|x| x.inner.value == 7),
         field(|x| x.delay() == std::time::Duration::from_secs(1_000_000_000_000)),
         field(|x| x.nan.is_nan()),

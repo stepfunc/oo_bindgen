@@ -96,6 +96,7 @@ public:
     foo::FallbackEnum get_enum() override { fail(); }
     double get_default_nan() override { fail(); }
     uint64_t get_default_u64() override { fail(); }
+    bool get_default_with_fallback() override { fail(); }
     foo::FallbackStruct get_struct() override { fail(); }
 };
 

@@ -131,6 +131,7 @@ namespace foo.Tests
             public FallbackEnum GetEnum() { throw Fail(); }
             public double GetDefaultNan() { throw Fail(); }
             public ulong GetDefaultU64() { throw Fail(); }
+            public bool GetDefaultWithFallback() { throw Fail(); }
             public FallbackStruct GetStruct() { throw Fail(); }
         }
 

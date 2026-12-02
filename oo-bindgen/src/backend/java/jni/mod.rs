@@ -98,7 +98,8 @@ pub fn generate_jni(
     bindings.write_on_load(
         &mut f,
         &format!("{}/NativeFunctions", package.replace('.', "/")),
-    )
+    )?;
+    f.finish()
 }
 
 /// convert a native iterator into a Java list

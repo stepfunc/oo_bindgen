@@ -92,7 +92,8 @@ fn generate_helpers(lib: &Library, config: &DotnetBindgenConfig) -> FormattingRe
     let mut f = FilePrinter::new(filename)?;
 
     print_license(&mut f, &lib.info.license_description)?;
-    f.writeln(include_str!("../../../static/dotnet/Helpers.cs"))
+    f.writeln(include_str!("../../../static/dotnet/Helpers.cs"))?;
+    f.finish()
 }
 
 fn generate_csproj(lib: &Library, config: &DotnetBindgenConfig) -> FormattingResult<()> {
@@ -182,7 +183,8 @@ fn generate_csproj(lib: &Library, config: &DotnetBindgenConfig) -> FormattingRes
     }
     f.writeln("  </ItemGroup>")?;
 
-    f.writeln("</Project>")
+    f.writeln("</Project>")?;
+    f.finish()
 }
 
 fn generate_native_functions(lib: &Library, config: &DotnetBindgenConfig) -> FormattingResult<()> {
@@ -191,7 +193,8 @@ fn generate_native_functions(lib: &Library, config: &DotnetBindgenConfig) -> For
     filename.set_extension("cs");
     let mut f = FilePrinter::new(filename)?;
 
-    wrappers::generate_native_functions_class(&mut f, lib, config)
+    wrappers::generate_native_functions_class(&mut f, lib, config)?;
+    f.finish()
 }
 
 fn generate_constants(lib: &Library, config: &DotnetBindgenConfig) -> FormattingResult<()> {
@@ -203,6 +206,7 @@ fn generate_constants(lib: &Library, config: &DotnetBindgenConfig) -> Formatting
         let mut f = FilePrinter::new(filename)?;
 
         generate_constant_set(&mut f, constants, lib)?;
+        f.finish()?;
     }
 
     Ok(())
@@ -217,6 +221,7 @@ fn generate_structs(lib: &Library, config: &DotnetBindgenConfig) -> FormattingRe
         let mut f = FilePrinter::new(filename)?;
 
         structure::generate(&mut f, lib, st)?;
+        f.finish()?;
     }
 
     Ok(())
@@ -231,6 +236,7 @@ fn generate_enums(lib: &Library, config: &DotnetBindgenConfig) -> FormattingResu
         let mut f = FilePrinter::new(filename)?;
 
         generate_enum(&mut f, native_enum, lib)?;
+        f.finish()?;
     }
 
     Ok(())
@@ -245,6 +251,7 @@ fn generate_exceptions(lib: &Library, config: &DotnetBindgenConfig) -> Formattin
         let mut f = FilePrinter::new(filename)?;
 
         generate_exception(&mut f, err, lib)?;
+        f.finish()?;
     }
 
     Ok(())
@@ -367,6 +374,7 @@ fn generate_classes(lib: &Library, config: &DotnetBindgenConfig) -> FormattingRe
         let mut f = FilePrinter::new(filename)?;
 
         class::generate(&mut f, class, lib)?;
+        f.finish()?;
     }
 
     for class in lib.static_classes() {
@@ -377,6 +385,7 @@ fn generate_classes(lib: &Library, config: &DotnetBindgenConfig) -> FormattingRe
         let mut f = FilePrinter::new(filename)?;
 
         class::generate_static(&mut f, class, lib)?;
+        f.finish()?;
     }
 
     Ok(())
@@ -391,6 +400,7 @@ fn generate_interfaces(lib: &Library, config: &DotnetBindgenConfig) -> Formattin
         let mut f = FilePrinter::new(filename)?;
 
         interface::generate(&mut f, interface, lib)?;
+        f.finish()?;
     }
 
     Ok(())
@@ -405,6 +415,7 @@ fn generate_iterator_helpers(lib: &Library, config: &DotnetBindgenConfig) -> For
         let mut f = FilePrinter::new(filename)?;
 
         helpers::generate_iterator_helpers(&mut f, iter, lib)?;
+        f.finish()?;
     }
 
     Ok(())
@@ -422,6 +433,7 @@ fn generate_collection_helpers(
         let mut f = FilePrinter::new(filename)?;
 
         helpers::generate_collection_helpers(&mut f, coll, lib)?;
+        f.finish()?;
     }
 
     Ok(())

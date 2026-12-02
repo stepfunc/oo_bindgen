@@ -29,21 +29,19 @@ impl FilePrinter {
             first_newline: false,
         })
     }
-}
 
-impl Drop for FilePrinter {
-    fn drop(&mut self) {
-        // UNIX newline at the end of file
-        self.newline().unwrap();
+    /// end the file with a newline and flush it, which dropping the printer would do without
+    /// reporting an error
+    pub(crate) fn finish(mut self) -> FormattingResult<()> {
+        writeln!(self.writer)?;
+        self.writer.flush()?;
+        Ok(())
     }
 }
 
 impl Printer for FilePrinter {
     fn write(&mut self, s: &str) -> FormattingResult<()> {
-        self.writer
-            .write(s.as_bytes())
-            .map(|_| {})
-            .map_err(|e| e.into())
+        Ok(self.writer.write_all(s.as_bytes())?)
     }
 
     fn newline(&mut self) -> FormattingResult<()> {
@@ -51,7 +49,7 @@ impl Printer for FilePrinter {
             self.first_newline = true;
             Ok(())
         } else {
-            writeln!(self.writer).map_err(|e| e.into())
+            Ok(writeln!(self.writer)?)
         }
     }
 }

@@ -1,9 +1,6 @@
 use anyhow::anyhow;
 use std::fs;
-use std::io::Write;
-use std::path::Path;
 use std::path::PathBuf;
-use std::process::Command;
 
 use crate::backend::*;
 use crate::model::*;
@@ -154,7 +151,7 @@ fn generate_csproj(lib: &Library, config: &DotnetBindgenConfig) -> FormattingRes
     f.writeln("    <RepositoryType>git</RepositoryType>")?;
     f.writeln(&format!(
         "    <PackageLicenseFile>{}</PackageLicenseFile>",
-        lib.info.license_path.file_name().unwrap().to_string_lossy()
+        file_name(&lib.info.license_path)?.to_string_lossy()
     ))?;
     f.writeln("  </PropertyGroup>")?;
     f.newline()?;
@@ -478,26 +475,6 @@ fn generate_doxygen(lib: &Library, config: &DotnetBindgenConfig) -> FormattingRe
             "HTML_COLORSTYLE_GAMMA = 113",
         ],
     )?;
-
-    Ok(())
-}
-
-fn run_doxygen(cwd: &Path, config_lines: &[&str]) -> FormattingResult<()> {
-    let mut command = Command::new("doxygen")
-        .current_dir(cwd)
-        .arg("-")
-        .stdin(std::process::Stdio::piped())
-        .spawn()?;
-
-    {
-        let stdin = command.stdin.as_mut().unwrap();
-
-        for line in config_lines {
-            stdin.write_all(&format!("{line}\n").into_bytes())?;
-        }
-    }
-
-    command.wait()?;
 
     Ok(())
 }

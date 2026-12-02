@@ -82,10 +82,10 @@ pub(crate) fn generate_java_bindings(
         &lib.info.license_path,
         config
             .java_resource_dir()
-            .join(lib.info.license_path.file_name().unwrap()),
+            .join(file_name(&lib.info.license_path)?),
     )?;
     for path in &config.extra_files {
-        let dest = config.java_resource_dir().join(path.file_name().unwrap());
+        let dest = config.java_resource_dir().join(file_name(path)?);
         logged::copy(path, dest)?;
     }
 

@@ -1,8 +1,6 @@
+use anyhow::Context;
 use std::fs;
-use std::io::Write;
-use std::path::Path;
 use std::path::PathBuf;
-use std::process::Command;
 
 use crate::backend::*;
 use crate::model::*;
@@ -63,12 +61,10 @@ pub(crate) fn generate_c_package(lib: &Library, config: &CBindgenConfig) -> Form
     // Copy extra files
     logged::copy(
         &lib.info.license_path,
-        config
-            .output_dir
-            .join(lib.info.license_path.file_name().unwrap()),
+        config.output_dir.join(file_name(&lib.info.license_path)?),
     )?;
     for path in &config.extra_files {
-        logged::copy(path, config.output_dir.join(path.file_name().unwrap()))?;
+        logged::copy(path, config.output_dir.join(file_name(path)?))?;
     }
 
     // Generate doxygen (if asked)
@@ -146,26 +142,6 @@ fn generate_doxygen(lib: &Library, config: &CBindgenConfig) -> FormattingResult<
     Ok(())
 }
 
-fn run_doxygen(cwd: &Path, config_lines: &[&str]) -> FormattingResult<()> {
-    let mut command = Command::new("doxygen")
-        .current_dir(cwd)
-        .arg("-")
-        .stdin(std::process::Stdio::piped())
-        .spawn()?;
-
-    {
-        let stdin = command.stdin.as_mut().unwrap();
-
-        for line in config_lines {
-            stdin.write_all(&format!("{line}\n").into_bytes())?;
-        }
-    }
-
-    command.wait()?;
-
-    Ok(())
-}
-
 fn generate_cmake_config(
     lib: &Library,
     config: &CBindgenConfig,
@@ -214,7 +190,7 @@ fn generate_cmake_config(
     let (first, others) = platform_locations
         .locations
         .split_first()
-        .expect("there must be at least one target");
+        .context("the C package needs at least one target")?;
 
     // first check that the target triple is defined
     f.writeln(&format!("if(NOT {rust_target_var})"))?;

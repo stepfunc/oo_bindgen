@@ -11,7 +11,7 @@ class FailingCallbacks final : public foo::CallbackInterface {
 public:
     FailingCallbacks(size_t& names_calls) : names_calls(names_calls) {}
 
-    uint32_t on_value(uint32_t value) override
+    uint32_t on_value(uint32_t /*value*/) override
     {
         throw std::runtime_error("on_value failed on purpose");
     }
@@ -21,14 +21,14 @@ public:
         return value;
     }
 
-    void on_names(const foo::Names& names) override
+    void on_names(const foo::Names& /*names*/) override
     {
         ++names_calls;
         // not a std::exception
         throw 42;
     }
 
-    void on_several_names(foo::NamesIter& iter) override {}
+    void on_several_names(foo::NamesIter& /*iter*/) override {}
 };
 
 static void throwing_callback_returns_its_fallback()

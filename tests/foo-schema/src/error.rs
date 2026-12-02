@@ -22,6 +22,13 @@ pub(crate) fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
         .doc("Use a password to retrieve a secret value")?
         .build_static_with_same_name()?;
 
+    let get_magic_number_fn = lib
+        .define_function("get_magic_number")?
+        .returns(Primitive::U32, "the magic number")?
+        .fails_with(error_type.clone())?
+        .doc("Retrieve a value without arguments from a function that can fail")?
+        .build_static_with_same_name()?;
+
     let get_struct_fn = lib
         .define_function("validate_password")?
         .param("password", StringType, "secret password")?
@@ -58,6 +65,7 @@ pub(crate) fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
         .destructor(destructor)?
         .method(get_special_value)?
         .static_method(get_special_number_fb)?
+        .static_method(get_magic_number_fn)?
         .static_method(get_struct_fn)?
         .static_method(echo_password_fn)?
         .doc("A very special class")?

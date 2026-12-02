@@ -1004,7 +1004,11 @@ where
     };
 
     let c_type = handle.to_c_type();
-    f.writeln(&format!("static {c_type} to_native({value_type} value)"))?;
+    // inline: a struct only passed out of the library never converts to native, and an unused
+    // static function would warn
+    f.writeln(&format!(
+        "static inline {c_type} to_native({value_type} value)"
+    ))?;
     blocked(f, |f| {
         f.writeln(&format!("return {c_type} {{"))?;
         indented(f, |f| {

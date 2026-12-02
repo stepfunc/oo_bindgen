@@ -6,13 +6,14 @@
 
 static foo_universal_outer_struct_t increment_fields(foo_universal_outer_struct_t value, void* ctx)
 {
+    (void)ctx;
     value.inner.value += 1;
     value.delay += 1;
     return value;
 }
 
 // demonstrates that a universal struct can be used in all 4 schema positions
-static void test_universal_interface()
+static void test_universal_interface(void)
 {
     foo_universal_outer_struct_t input = foo_universal_outer_struct_init();
     input.inner.value = 42;
@@ -27,7 +28,7 @@ static void test_universal_interface()
     assert(output.delay == 78);
 }
 
-void universal_tests()
+void universal_tests(void)
 {
     test_universal_interface();
 }

@@ -90,6 +90,7 @@ pub fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
             "do_nothing",
             "A method with a default implementation that does nothing",
         )?
+        .param("value", Primitive::U32, "a value the default ignores")?
         .returns_nothing_by_default()?
         .end_callback()?
         .build_sync()?;

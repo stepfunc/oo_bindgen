@@ -16,6 +16,10 @@ pub(crate) fn get_special_value(password: &CStr) -> std::result::Result<u32, cra
     }
 }
 
+pub(crate) fn get_magic_number() -> std::result::Result<u32, crate::ffi::MyError> {
+    Ok(SPECIAL_VALUE)
+}
+
 pub(crate) fn validate_password(password: &CStr) -> std::result::Result<(), crate::ffi::MyError> {
     if password.to_str()? == PASSWORD {
         Ok(())

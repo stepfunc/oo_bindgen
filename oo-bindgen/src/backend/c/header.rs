@@ -148,8 +148,8 @@ where
 
     doxygen(f, |f| doxygen_print(f, &doc))?;
 
-    // Write the struct definition
-    f.writeln(&format!("typedef struct {}", handle.to_c_type()))?;
+    // the declaration already wrote the typedef, which C99 doesn't allow twice
+    f.writeln(&format!("struct {}", handle.to_c_type()))?;
     f.writeln("{")?;
     indented(f, |f| {
         for element in &handle.fields {
@@ -170,7 +170,7 @@ where
         }
         Ok(())
     })?;
-    f.writeln(&format!("}} {};", handle.to_c_type()))?;
+    f.writeln("};")?;
 
     // user should never try to initialize opaque structs, so don't suggest this is OK
     if handle.visibility != Visibility::Private {
@@ -284,9 +284,15 @@ where
         .map(|el| format!("{} {}", el.field_type.to_c_type(), el.name))
         .collect::<Vec<String>>()
         .join(", ");
+    let params = if params.is_empty() {
+        "void".to_string()
+    } else {
+        params
+    };
 
+    // inline: an unused static function in a header warns in every file that includes it
     f.writeln(&format!(
-        "static {} {}({})",
+        "static inline {} {}({})",
         handle.to_c_type(),
         initializer_function(handle.settings(), handle.name(), &initializer.name),
         params
@@ -345,7 +351,7 @@ fn write_enum_definition(
         f.writeln("@returns String representation")
     })?;
     f.writeln(&format!(
-        "static const char* {}_{}_to_string({} value)",
+        "static inline const char* {}_{}_to_string({} value)",
         handle.settings.c_ffi_prefix,
         handle.name,
         handle.to_c_type()
@@ -479,25 +485,24 @@ fn write_function(
         ))?;
     }
 
-    f.write(
-        &handle
-            .arguments
-            .iter()
-            .map(|param| format!("{} {}", param.arg_type.to_c_type(), param.name))
-            .collect::<Vec<String>>()
-            .join(", "),
-    )?;
+    let mut params: Vec<String> = handle
+        .arguments
+        .iter()
+        .map(|param| format!("{} {}", param.arg_type.to_c_type(), param.name))
+        .collect();
 
     if handle.error_type.is_some() {
         if let Some(x) = &handle.return_type.get_value() {
-            if !handle.arguments.is_empty() {
-                f.write(", ")?;
-                f.write(&format!("{}* out", x.to_c_type()))?;
-            }
+            params.push(format!("{}* out", x.to_c_type()));
         }
     }
 
-    f.write(");")
+    // before C23, an empty list declares a function with unspecified parameters
+    if params.is_empty() {
+        f.write("void);")
+    } else {
+        f.write(&format!("{});", params.join(", ")))
+    }
 }
 
 pub(crate) fn callback_parameters(func: &CallbackFunction<Validated>) -> String {

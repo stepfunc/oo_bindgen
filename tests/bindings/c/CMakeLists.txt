@@ -55,6 +55,18 @@ add_custom_command(TARGET foo_c_tests POST_BUILD
 add_executable(foo_cpp_tests ${cpp_test_files})
 target_link_libraries(foo_cpp_tests PRIVATE foo_cpp)
 
+# the generated headers and C++ wrapper must compile without warnings
+if(NOT MSVC)
+    set(warnings -Wall -Wextra -Wpedantic -Werror)
+    target_compile_options(foo_c_tests PRIVATE ${warnings} -Wstrict-prototypes)
+    # C23 reads an empty parameter list as void, which would hide a missing one
+    set_target_properties(foo_c_tests PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
+    target_compile_options(foo_cpp_tests PRIVATE ${warnings})
+    target_compile_options(foo_cpp PRIVATE ${warnings})
+    # an imported target's headers are system headers, whose warnings compilers hide
+    set_target_properties(foo_c_tests foo_cpp_tests foo_cpp PROPERTIES NO_SYSTEM_FROM_IMPORTED ON)
+endif()
+
 enable_testing()
 add_test(NAME foo_c_tests COMMAND foo_c_tests)
 add_test(NAME foo_cpp_tests COMMAND foo_cpp_tests)

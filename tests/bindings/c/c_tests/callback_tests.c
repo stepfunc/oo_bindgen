@@ -39,7 +39,7 @@ static void on_destroy(void* context)
     data->destroy_called = true;
 }
 
-static void simple_callback_test()
+static void simple_callback_test(void)
 {
     foo_callback_source_t* cb_source = foo_callback_source_create();
 
@@ -83,7 +83,7 @@ static void simple_callback_test()
     assert(data.destroy_called);
 }
 
-static void optional_callback_test()
+static void optional_callback_test(void)
 {
     foo_callback_source_t* cb_source = foo_callback_source_create();
 
@@ -97,7 +97,7 @@ static void optional_callback_test()
     foo_callback_source_destroy(cb_source);
 }
 
-void callback_tests()
+void callback_tests(void)
 {
     simple_callback_test();
     optional_callback_test();

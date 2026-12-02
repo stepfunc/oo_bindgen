@@ -1,11 +1,5 @@
 use crate::backend::dotnet::*;
 
-fn filter_has_error(
-    x: &Handle<Function<Validated>>,
-) -> Option<(Handle<Function<Validated>>, ErrorType<Validated>)> {
-    x.error_type.get().map(|err| (x.clone(), err.clone()))
-}
-
 pub(crate) fn generate_native_functions_class(
     f: &mut dyn Printer,
     lib: &Library,
@@ -15,31 +9,35 @@ pub(crate) fn generate_native_functions_class(
     print_imports(f)?;
     f.newline()?;
 
-    doxygen(f, |f| {
-        // Doxygen main page
-        f.writeln("@mainpage")?;
-        f.newline()?;
-        f.writeln(&lib.info.description)?;
-        f.newline()?;
-        f.writeln(&format!(
-            "For complete documentation, see @ref {} namespace",
-            lib.settings.name
-        ))?;
-        f.newline()?;
-        f.writeln("@section license License")?;
-        f.newline()?;
-        for line in &lib.info.license_description {
-            f.writeln(line)?;
-        }
-
-        Ok(())
-    })?;
+    // Doxygen main page, in a block comment because C# only attaches `///` comments to declarations
+    f.writeln("/*!")?;
+    f.writeln("@mainpage")?;
+    f.newline()?;
+    f.writeln(&escape_comment(&lib.info.description))?;
+    f.newline()?;
+    f.writeln(&format!(
+        "For complete documentation, see @ref {} namespace",
+        lib.settings.name
+    ))?;
+    f.newline()?;
+    f.writeln("@section license License")?;
+    f.newline()?;
+    for line in &lib.info.license_description {
+        f.writeln(&escape_comment(line))?;
+    }
+    f.writeln("*/")?;
     f.newline()?;
 
     let destructors = destructor_names(lib);
 
+    // every native call is a source-generated P/Invoke, so the library works with trimming and NativeAOT
+    f.writeln("[assembly: global::System.Runtime.CompilerServices.DisableRuntimeMarshalling]")?;
+    f.newline()?;
+
     namespaced(f, &lib.settings.name, |f| {
-        f.writeln(&format!("internal class {NATIVE_FUNCTIONS_CLASSNAME}"))?;
+        f.writeln(&format!(
+            "internal static partial class {NATIVE_FUNCTIONS_CLASSNAME}"
+        ))?;
         blocked(f, |f| {
             f.writeln(&format!("const string VERSION = \"{}\";", lib.version))?;
 
@@ -53,36 +51,40 @@ pub(crate) fn generate_native_functions_class(
                 })
             })?;
 
-            f.newline()?;
-
             for func in lib.functions() {
                 f.newline()?;
-                write_conversion_wrapper(f, func, &destructors)?;
+                let native = NativeFunction::new(func, &destructors);
+                match func.error_type.get() {
+                    None => native.write_import(
+                        f,
+                        &lib.settings.c_ffi_prefix,
+                        config,
+                        "internal",
+                        &func.name.camel_case(),
+                    )?,
+                    Some(err) => {
+                        let import_name = format!("OoBindgen{}", func.name.camel_case());
+                        native.write_import(
+                            f,
+                            &lib.settings.c_ffi_prefix,
+                            config,
+                            "private",
+                            &import_name,
+                        )?;
+                        f.newline()?;
+                        native.write_error_check(f, err, &import_name)?;
+                    }
+                }
             }
 
-            Ok(())
-        })?;
-
-        f.newline()?;
-        f.writeln("internal class ExceptionWrappers")?;
-        blocked(f, |f| {
-            for (func, err) in lib.functions().filter_map(filter_has_error) {
-                f.newline()?;
-                write_exception_wrapper(f, &func, &err)?;
-            }
-            Ok(())
-        })?;
-
-        f.newline()?;
-
-        f.writeln("internal class PInvoke")?;
-        blocked(f, |f| {
-            for func in lib.functions() {
-                write_pinvoke_signature(f, func, &lib.settings.c_ffi_prefix, config, &destructors)?;
-            }
             Ok(())
         })
     })
+}
+
+/// text inside a block comment, which `*/` would end
+fn escape_comment(text: &str) -> String {
+    text.replace("*/", "*\\/")
 }
 
 /// A class's `ReleaseHandle` passes its raw pointer to the destructor: the handle can't be marshalled
@@ -94,34 +96,99 @@ fn destructor_names(lib: &Library) -> std::collections::HashSet<Name> {
         .collect()
 }
 
-fn arg_native_type(
-    func: &Function<Validated>,
-    arg_type: &FunctionArgument,
-    destructors: &std::collections::HashSet<Name>,
-) -> String {
-    if destructors.contains(&func.name) {
-        INT_PTR_STRING.to_string()
-    } else {
-        arg_type.get_native_type()
-    }
+/// A native function as C# declares it
+struct NativeFunction<'a> {
+    func: &'a Handle<Function<Validated>>,
+    /// each argument's native type and name
+    params: Vec<(String, String)>,
 }
 
-fn write_exception_and_return_blocks(
-    f: &mut dyn Printer,
-    err: &ErrorType<Validated>,
-    func: &Handle<Function<Validated>>,
-    params: &str,
-) -> FormattingResult<()> {
-    match func.return_type.get() {
-        Some(ret) => {
+impl<'a> NativeFunction<'a> {
+    fn new(
+        func: &'a Handle<Function<Validated>>,
+        destructors: &std::collections::HashSet<Name>,
+    ) -> Self {
+        let is_destructor = destructors.contains(&func.name);
+        let params = func
+            .arguments
+            .iter()
+            .map(|param| {
+                let native_type = if is_destructor {
+                    INT_PTR_STRING.to_string()
+                } else {
+                    param.arg_type.get_native_type()
+                };
+                (native_type, param.name.to_string())
+            })
+            .collect();
+        Self { func, params }
+    }
+
+    fn declared_params(&self) -> impl Iterator<Item = String> + '_ {
+        self.params.iter().map(|(t, n)| format!("{t} {n}"))
+    }
+
+    fn arg_names(&self) -> String {
+        self.params
+            .iter()
+            .map(|(_, n)| n.as_str())
+            .collect::<Vec<&str>>()
+            .join(", ")
+    }
+
+    /// the P/Invoke, which returns the error code and passes any value out for a function that can fail
+    fn write_import(
+        &self,
+        f: &mut dyn Printer,
+        prefix: &str,
+        config: &DotnetBindgenConfig,
+        visibility: &str,
+        name: &str,
+    ) -> FormattingResult<()> {
+        f.writeln(&format!(
+            "[LibraryImport(\"{}\", EntryPoint = \"{}_{}\")]",
+            config.ffi_name, prefix, self.func.name
+        ))?;
+        f.writeln("[UnmanagedCallConv(CallConvs = new[] { typeof(global::System.Runtime.CompilerServices.CallConvCdecl) })]")?;
+        let return_type = match self.func.error_type.get() {
+            Some(err) => err.inner.get_native_type(),
+            None => self.func.return_type.get_native_type(),
+        };
+        let mut params: Vec<String> = self.declared_params().collect();
+        if let SignatureType::ErrorWithReturn(_, ret, _) = self.func.get_signature_type() {
+            params.push(format!("out {} @out", ret.get_native_type()));
+        }
+        f.writeln(&format!(
+            "{visibility} static partial {return_type} {name}({});",
+            params.join(", ")
+        ))
+    }
+
+    /// a wrapper that throws the function's exception if the call fails
+    fn write_error_check(
+        &self,
+        f: &mut dyn Printer,
+        err: &ErrorType<Validated>,
+        import_name: &str,
+    ) -> FormattingResult<()> {
+        f.writeln(&format!(
+            "internal static {} {}({})",
+            self.func.return_type.get_native_type(),
+            self.func.name.camel_case(),
+            self.declared_params().collect::<Vec<String>>().join(", ")
+        ))?;
+        let args = self.arg_names();
+        blocked(f, |f| {
+            let out = match self.func.return_type.get() {
+                Some(ret) => {
+                    let sep = if args.is_empty() { "" } else { ", " };
+                    format!("{sep}out {} _return_value", ret.value.get_native_type())
+                }
+                None => String::new(),
+            };
+            f.writeln(&format!("var _error_result = {import_name}({args}{out});"))?;
             f.writeln(&format!(
-                "var _error_result = PInvoke.{}({}, out {} _return_value);",
-                func.name.camel_case(),
-                params,
-                ret.value.get_native_type()
-            ))?;
-            f.writeln(&format!(
-                "if(_error_result != {}.Ok)",
+                "if (_error_result != {}.Ok)",
                 err.inner.name.camel_case()
             ))?;
             blocked(f, |f| {
@@ -130,162 +197,21 @@ fn write_exception_and_return_blocks(
                     err.exception_name.camel_case()
                 ))
             })?;
-            f.writeln("return _return_value;")
-        }
-        None => {
-            f.writeln(&format!(
-                "var error = PInvoke.{}({});",
-                func.name.camel_case(),
-                params
-            ))?;
-            f.writeln(&format!("if(error != {}.Ok)", err.inner.name.camel_case()))?;
-            blocked(f, |f| {
-                f.writeln(&format!(
-                    "throw new {}(error);",
-                    err.exception_name.camel_case()
-                ))
-            })
-        }
+            if self.func.return_type.is_some() {
+                f.writeln("return _return_value;")?;
+            }
+            Ok(())
+        })
     }
 }
 
-fn write_conversion_wrapper(
-    f: &mut dyn Printer,
-    func: &Handle<Function<Validated>>,
-    destructors: &std::collections::HashSet<Name>,
-) -> FormattingResult<()> {
-    f.write(&format!(
-        "internal static {} {}(",
-        func.return_type.get_native_type(),
-        func.name.camel_case()
-    ))?;
+#[cfg(test)]
+mod tests {
+    use super::escape_comment;
 
-    f.write(
-        &func
-            .arguments
-            .iter()
-            .map(|param| {
-                format!(
-                    "{} {}",
-                    arg_native_type(func, &param.arg_type, destructors),
-                    param.name
-                )
-            })
-            .collect::<Vec<String>>()
-            .join(", "),
-    )?;
-
-    f.write(")")?;
-
-    let params = func
-        .arguments
-        .iter()
-        .map(|p| p.name.to_string())
-        .collect::<Vec<String>>()
-        .join(", ");
-
-    let target = if func.error_type.is_some() {
-        "ExceptionWrappers"
-    } else {
-        "PInvoke"
-    };
-
-    blocked(f, |f| {
-        f.newline()?;
-        if func.return_type.is_some() {
-            f.write("return ")?;
-        }
-        f.write(&format!(
-            "{}.{}({});",
-            target,
-            func.name.camel_case(),
-            params
-        ))
-    })
-}
-
-fn write_exception_wrapper(
-    f: &mut dyn Printer,
-    func: &Handle<Function<Validated>>,
-    err: &ErrorType<Validated>,
-) -> FormattingResult<()> {
-    f.write(&format!(
-        "internal static {} {}(",
-        func.return_type.get_native_type(),
-        func.name.camel_case(),
-    ))?;
-
-    f.write(
-        &func
-            .arguments
-            .iter()
-            .map(|param| format!("{} {}", param.arg_type.get_native_type(), param.name))
-            .collect::<Vec<String>>()
-            .join(", "),
-    )?;
-
-    f.write(")")?;
-
-    let params = func
-        .arguments
-        .iter()
-        .map(|p| p.name.to_string())
-        .collect::<Vec<String>>()
-        .join(", ");
-
-    blocked(f, |f| {
-        write_exception_and_return_blocks(f, err, func, &params)
-    })
-}
-
-fn write_pinvoke_signature(
-    f: &mut dyn Printer,
-    handle: &Handle<Function<Validated>>,
-    prefix: &str,
-    config: &DotnetBindgenConfig,
-    destructors: &std::collections::HashSet<Name>,
-) -> FormattingResult<()> {
-    f.writeln(&format!(
-        "[DllImport(\"{}\", CallingConvention = CallingConvention.Cdecl, EntryPoint = \"{}_{}\")]",
-        config.ffi_name, prefix, handle.name
-    ))?;
-    f.newline()?;
-
-    if let Some(err) = handle.error_type.get() {
-        f.write(&format!(
-            "internal static extern {} {}(",
-            err.inner.get_native_type(),
-            handle.name.camel_case(),
-        ))?;
-    } else {
-        f.write(&format!(
-            "internal static extern {} {}(",
-            handle.return_type.get_native_type(),
-            handle.name.camel_case()
-        ))?;
+    #[test]
+    fn metadata_cannot_end_the_main_page_comment() {
+        assert_eq!(escape_comment("devices/*/status"), "devices/*\\/status");
+        assert_eq!(escape_comment("no terminator"), "no terminator");
     }
-
-    f.write(
-        &handle
-            .arguments
-            .iter()
-            .map(|param| {
-                format!(
-                    "{} {}",
-                    arg_native_type(handle, &param.arg_type, destructors),
-                    param.name
-                )
-            })
-            .collect::<Vec<String>>()
-            .join(", "),
-    )?;
-
-    if let SignatureType::ErrorWithReturn(_, ret, _) = handle.get_signature_type() {
-        if !handle.arguments.is_empty() {
-            f.write(", ")?;
-        }
-        f.write(&format!("out {} @out", ret.get_native_type()))?
-    }
-
-    f.write(");")
 }

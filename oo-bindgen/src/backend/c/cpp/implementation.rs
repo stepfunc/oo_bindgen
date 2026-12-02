@@ -17,10 +17,13 @@ pub(crate) fn generate_cpp_file(lib: &Library, path: &Path) -> FormattingResult<
     f.writeln(&format!("#include \"{}.h\"", lib.settings.name))?;
     f.writeln(&format!("#include \"{}.hpp\"", lib.settings.name))?;
     f.newline()?;
-    f.writeln("#include <cstdio>")?;
-    f.writeln("#include <exception>")?;
-    f.newline()?;
-    write_callback_failure_reporter(&mut f)?;
+    // only callbacks report failures, and an unused function in an anonymous namespace warns
+    if lib.untyped_interfaces().any(|x| !x.callbacks.is_empty()) {
+        f.writeln("#include <cstdio>")?;
+        f.writeln("#include <exception>")?;
+        f.newline()?;
+        write_callback_failure_reporter(&mut f)?;
+    }
 
     namespace(&mut f, &lib.settings.c_ffi_prefix, |f| {
         write_friend_classes(lib, f)
@@ -668,6 +671,15 @@ fn write_function_wrapper(
     f: &mut dyn Printer,
     func: &Handle<Function<Validated>>,
 ) -> FormattingResult<()> {
+    fn write_return(f: &mut dyn Printer, ret: &FunctionReturnValue) -> FormattingResult<()> {
+        let return_value = if ret.transform_in_wrapper() {
+            ret.to_cpp_return_value(RETURN_VALUE.to_string())
+        } else {
+            RETURN_VALUE.to_string()
+        };
+        f.writeln(&format!("return {return_value};"))
+    }
+
     fn write_error_check(f: &mut dyn Printer, err: &ErrorType<Validated>) -> FormattingResult<()> {
         let c_success_variant = &format!(
             "{}_{}_{}",
@@ -752,46 +764,32 @@ fn write_function_wrapper(
     blocked(f, |f| {
         let c_func_name = func.to_c_type();
         write_shadowed_conversions(f, func)?;
-        match func.error_type.get() {
-            None => match &func.return_type.get_value() {
-                None => {
-                    f.writeln(&format!("{c_func_name}("))?;
-                    indented(f, |f| write_args(f, func, false))?;
-                    f.writeln(");")
-                }
-                Some(t) => {
-                    f.writeln(&format!("const auto {RETURN_VALUE} = {c_func_name}("))?;
-                    indented(f, |f| write_args(f, func, false))?;
-                    f.writeln(");")?;
-                    let return_value = if t.transform_in_wrapper() {
-                        t.to_cpp_return_value(RETURN_VALUE.to_string())
-                    } else {
-                        RETURN_VALUE.to_string()
-                    };
-                    f.writeln(&format!("return {return_value};"))
-                }
-            },
-            Some(err) => match &func.return_type.get_value() {
-                None => {
-                    f.writeln(&format!("const auto _error = {c_func_name}("))?;
-                    indented(f, |f| write_args(f, func, false))?;
-                    f.writeln(");")?;
-                    write_error_check(f, err)
-                }
-                Some(t) => {
-                    f.writeln(&format!("{} {};", t.to_c_type(), RETURN_VALUE))?;
-                    f.writeln(&format!("const auto _error =  {c_func_name}("))?;
-                    indented(f, |f| write_args(f, func, true))?;
-                    f.writeln(");")?;
-                    write_error_check(f, err)?;
-                    let return_value = if t.transform_in_wrapper() {
-                        t.to_cpp_return_value(RETURN_VALUE.to_string())
-                    } else {
-                        RETURN_VALUE.to_string()
-                    };
-                    f.writeln(&format!("return {return_value};"))
-                }
-            },
+        match func.get_signature_type() {
+            SignatureType::NoErrorNoReturn => {
+                f.writeln(&format!("{c_func_name}("))?;
+                indented(f, |f| write_args(f, func, false))?;
+                f.writeln(");")
+            }
+            SignatureType::NoErrorWithReturn(ret, _) => {
+                f.writeln(&format!("const auto {RETURN_VALUE} = {c_func_name}("))?;
+                indented(f, |f| write_args(f, func, false))?;
+                f.writeln(");")?;
+                write_return(f, &ret)
+            }
+            SignatureType::ErrorNoReturn(err) => {
+                f.writeln(&format!("const auto _error = {c_func_name}("))?;
+                indented(f, |f| write_args(f, func, false))?;
+                f.writeln(");")?;
+                write_error_check(f, &err)
+            }
+            SignatureType::ErrorWithReturn(err, ret, _) => {
+                f.writeln(&format!("{} {};", ret.to_c_type(), RETURN_VALUE))?;
+                f.writeln(&format!("const auto _error =  {c_func_name}("))?;
+                indented(f, |f| write_args(f, func, true))?;
+                f.writeln(");")?;
+                write_error_check(f, &err)?;
+                write_return(f, &ret)
+            }
         }
     })?;
     f.newline()
@@ -1004,11 +1002,9 @@ where
     };
 
     let c_type = handle.to_c_type();
-    // inline: a struct only passed out of the library never converts to native, and an unused
-    // static function would warn
-    f.writeln(&format!(
-        "static inline {c_type} to_native({value_type} value)"
-    ))?;
+    // not static: a struct only passed out of the library never converts to native, and clang
+    // warns about an unused function with internal linkage even when it is inline
+    f.writeln(&format!("inline {c_type} to_native({value_type} value)"))?;
     blocked(f, |f| {
         f.writeln(&format!("return {c_type} {{"))?;
         indented(f, |f| {

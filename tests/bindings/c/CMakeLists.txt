@@ -55,17 +55,23 @@ add_custom_command(TARGET foo_c_tests POST_BUILD
 add_executable(foo_cpp_tests ${cpp_test_files})
 target_link_libraries(foo_cpp_tests PRIVATE foo_cpp)
 
-# the generated headers and C++ wrapper must compile without warnings
-if(NOT MSVC)
-    set(warnings -Wall -Wextra -Wpedantic -Werror)
+# the generated headers and C++ wrapper must compile without warnings at the oldest standards they
+# support; the C++17 above only checks that find_package leaves the caller's standard alone
+set(gnu_like_compilers GNU Clang AppleClang)
+set(warnings -Wall -Wextra -Wpedantic -Werror)
+if(CMAKE_C_COMPILER_ID IN_LIST gnu_like_compilers)
     target_compile_options(foo_c_tests PRIVATE ${warnings} -Wstrict-prototypes)
     # C23 reads an empty parameter list as void, which would hide a missing one
-    set_target_properties(foo_c_tests PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
+    set_target_properties(foo_c_tests PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+endif()
+if(CMAKE_CXX_COMPILER_ID IN_LIST gnu_like_compilers)
     target_compile_options(foo_cpp_tests PRIVATE ${warnings})
     target_compile_options(foo_cpp PRIVATE ${warnings})
-    # an imported target's headers are system headers, whose warnings compilers hide
-    set_target_properties(foo_c_tests foo_cpp_tests foo_cpp PROPERTIES NO_SYSTEM_FROM_IMPORTED ON)
+    set_target_properties(foo_cpp_tests foo_cpp PROPERTIES
+        CXX_STANDARD 14 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 endif()
+# an imported target's headers are system headers, whose warnings compilers hide
+set_target_properties(foo_c_tests foo_cpp_tests foo_cpp PROPERTIES NO_SYSTEM_FROM_IMPORTED ON)
 
 enable_testing()
 add_test(NAME foo_c_tests COMMAND foo_c_tests)

@@ -87,7 +87,7 @@ static void optional_callback_test(void)
 {
     foo_callback_source_t* cb_source = foo_callback_source_create();
 
-    foo_callback_interface_t interface = { NULL };
+    foo_callback_interface_t interface = { 0 };
 
     foo_callback_source_set_interface(cb_source, interface);
 

@@ -198,6 +198,11 @@ pub(crate) enum BindingErrorVariant {
     #[error("Native struct '{}' was already defined", handle.name)]
     StructAlreadyDefined { handle: StructDeclarationHandle },
     #[error(
+        "Struct '{}' has no fields, which C doesn't allow and C++ and Rust disagree on the size of",
+        name
+    )]
+    StructHasNoFields { name: Name },
+    #[error(
         "Initializer field type '{}' doesn't match value '{:?}",
         field_type,
         value

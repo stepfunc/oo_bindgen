@@ -40,7 +40,7 @@ class EmptyInterface : public foo::EmptyInterface {};
 
 static void test_struct_init()
 {
-    foo::Structure test(foo::InnerStructure(std::move(std::make_unique<EmptyInterface>())));
+    foo::Structure test(foo::InnerStructure(std::make_unique<EmptyInterface>()));
     check_struct(test);
 }
 

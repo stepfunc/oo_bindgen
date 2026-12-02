@@ -105,15 +105,9 @@ impl<'a> ClassBuilder<'a> {
     }
 
     pub fn build(self) -> BindResult<ClassHandle> {
-        let doc = match self.doc {
-            Some(doc) => doc,
-            None => {
-                return Err(BindingErrorVariant::DocNotDefined {
-                    symbol_name: self.declaration.name.clone(),
-                }
-                .into())
-            }
-        };
+        let doc = self.doc.ok_or_else(|| BindingErrorVariant::DocNotDefined {
+            symbol_name: self.declaration.name.clone(),
+        })?;
 
         let handle = Handle::new(Class {
             declaration: self.declaration.clone(),

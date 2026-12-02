@@ -57,6 +57,12 @@ pub(crate) enum BindingErrorVariant {
         symbol_name: String,
         ref_name: String,
     },
+    #[error(
+        "Documentation of '{}' contains '{}', which is not a valid reference",
+        symbol_name,
+        text
+    )]
+    DocMalformedReference { symbol_name: String, text: String },
     // Documentation error
     #[error("Invalid documentation string")]
     InvalidDocString,

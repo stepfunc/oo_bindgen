@@ -69,7 +69,7 @@ fn get_single_platform(args: &Args) -> (RunOptions, LanguagePlatforms) {
         }
     };
 
-    let platform = match &args.target_triple {
+    let platform = match args.target_platform {
         None => {
             let platform = Platform::guess_current().expect("Could not determine current platform");
             tracing::info!(
@@ -78,10 +78,7 @@ fn get_single_platform(args: &Args) -> (RunOptions, LanguagePlatforms) {
             );
             platform
         }
-        Some(tt) => match Platform::find(tt) {
-            None => panic!("Unable to determine Platform from target triple: {tt}"),
-            Some(x) => x,
-        },
+        Some(x) => x,
     };
 
     let mut platforms = PlatformLocations::new();

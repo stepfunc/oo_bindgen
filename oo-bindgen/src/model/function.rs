@@ -236,7 +236,10 @@ impl Function<Unvalidated> {
     }
 }
 
-#[allow(clippy::enum_variant_names)]
+#[expect(
+    clippy::enum_variant_names,
+    reason = "each variant names a combination of error and return value"
+)]
 #[derive(Debug, Clone)]
 pub(crate) enum SignatureType {
     /// function that cannot fail and returns nothing

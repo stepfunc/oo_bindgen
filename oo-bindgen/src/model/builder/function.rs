@@ -372,6 +372,25 @@ mod tests {
     }
 
     #[test]
+    fn rejects_a_malformed_doc_reference() {
+        let mut lib = library();
+        lib.define_function("bad_doc")
+            .unwrap()
+            .doc("see {nope}")
+            .unwrap()
+            .build()
+            .unwrap();
+        let Err(err) = lib.build() else {
+            panic!("a malformed doc reference should fail the build");
+        };
+        assert!(matches!(
+            err.inner,
+            BindingErrorVariant::DocMalformedReference { ref symbol_name, ref text }
+                if symbol_name == "bad_doc" && text == "{nope}"
+        ));
+    }
+
+    #[test]
     fn iterator_returns_a_struct_by_reference() {
         let mut lib = library();
         let (_, point) = point(&mut lib);

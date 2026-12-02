@@ -154,7 +154,11 @@ impl Bindings {
         }
     }
 
-    pub(crate) fn write(&mut self, f: &mut dyn Printer, binding: Binding) -> FormattingResult<()> {
+    pub(crate) fn write(
+        &mut self,
+        f: &mut dyn Printer,
+        binding: Binding<'_>,
+    ) -> FormattingResult<()> {
         let api = format!("crate::{}::{}API", binding.module, binding.rust);
         if binding.native_methods.is_empty() {
             self.apis.push(api);

@@ -278,12 +278,16 @@ fn generate_native_func_class(lib: &Library, config: &JavaBindgenConfig) -> Form
 
     f.newline()?;
 
-    fn lib_name_and_extension(os: OS, lib_name: &str) -> (String, &'static str) {
+    fn lib_name_and_extension(os: OS, lib_name: &str) -> FormattingResult<(String, &'static str)> {
+        #[expect(
+            clippy::wildcard_enum_match_arm,
+            reason = "OS comes from the platforms crate and is non-exhaustive"
+        )]
         match os {
-            OS::Windows => (lib_name.to_string(), "dll"),
-            OS::Linux => (format!("lib{lib_name}"), "so"),
-            OS::MacOS => (format!("lib{lib_name}"), "dylib"),
-            _ => unimplemented!(),
+            OS::Windows => Ok((lib_name.to_string(), "dll")),
+            OS::Linux => Ok((format!("lib{lib_name}"), "so")),
+            OS::MacOS => Ok((format!("lib{lib_name}"), "dylib")),
+            os => Err(format!("the Java bindings don't support {os}").into()),
         }
     }
 
@@ -302,7 +306,7 @@ fn generate_native_func_class(lib: &Library, config: &JavaBindgenConfig) -> Form
                     f.write(",")?;
                 }
                 let (lib, extension) =
-                    lib_name_and_extension(platform.platform.target_os, &lib_name);
+                    lib_name_and_extension(platform.platform.target_os, &lib_name)?;
                 f.writeln(&format!(
                     "new BindingLibraryLoader.Target(\"{}\", \"{lib}\", \"{extension}\")",
                     platform.platform.target_triple
@@ -401,7 +405,7 @@ fn generate_native_func_class(lib: &Library, config: &JavaBindgenConfig) -> Form
 fn native_return_type(handle: &Function<Validated>, raw: Raw) -> String {
     match raw {
         Raw::Constructor => "long".to_string(),
-        _ => handle.return_type.as_java_primitive(),
+        Raw::No | Raw::Destructor => handle.return_type.as_java_primitive(),
     }
 }
 
@@ -413,7 +417,7 @@ fn native_params(handle: &Function<Validated>, raw: Raw) -> String {
         .map(|param| {
             let java_type = match raw {
                 Raw::Destructor => "long".to_string(),
-                _ => param.arg_type.as_java_primitive(),
+                Raw::No | Raw::Constructor => param.arg_type.as_java_primitive(),
             };
             format!("{java_type} {}", param.name.mixed_case())
         })

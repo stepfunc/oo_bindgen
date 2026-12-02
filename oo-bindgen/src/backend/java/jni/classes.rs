@@ -7,7 +7,7 @@ use crate::model::Library;
 pub(crate) fn generate(
     f: &mut dyn Printer,
     lib: &Library,
-    config: &JniBindgenConfig,
+    config: &JniBindgenConfig<'_>,
     package: &str,
     bindings: &mut Bindings,
 ) -> FormattingResult<()> {

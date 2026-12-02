@@ -59,7 +59,14 @@ impl<'a> RustCodegen<'a> {
                 Statement::InterfaceDefinition(t) => {
                     self.write_interface(&mut f, t.untyped(), t.mode())?;
                 }
-                _ => (),
+                Statement::Constants(_)
+                | Statement::StructDeclaration(_)
+                | Statement::ErrorType(_)
+                | Statement::ClassDeclaration(_)
+                | Statement::ClassDefinition(_)
+                | Statement::StaticClassDefinition(_)
+                | Statement::IteratorDeclaration(_)
+                | Statement::CollectionDeclaration(_) => (),
             }
             f.newline()?;
         }

@@ -8,6 +8,27 @@ description = "DSL-based binding geneator for C, C++, Java, and C#"
 repository = "https://github.com/stepfunc/oo_bindgen/"
 readme = "../README.md"
 
+[lints.rust]
+unsafe_code = "forbid"
+unreachable_pub = "deny"
+missing_copy_implementations = "deny"
+trivial_casts = "deny"
+trivial_numeric_casts = "deny"
+unused_import_braces = "deny"
+unused_qualifications = "deny"
+elided_lifetimes_in_paths = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+panic = "deny"
+unimplemented = "deny"
+todo = "deny"
+dbg_macro = "deny"
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+manual_let_else = "deny"
+needless_continue = "deny"
+
 [dependencies]
 clap = { version = "4", features = ["derive"] }
 dunce = "1.0.1"

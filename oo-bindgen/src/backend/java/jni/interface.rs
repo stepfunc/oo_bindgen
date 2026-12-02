@@ -7,7 +7,7 @@ use crate::model::*;
 pub(crate) fn generate(
     f: &mut dyn Printer,
     lib: &Library,
-    config: &JniBindgenConfig,
+    config: &JniBindgenConfig<'_>,
     package: &str,
     bindings: &mut Bindings,
 ) -> FormattingResult<()> {
@@ -85,7 +85,7 @@ pub(crate) fn generate(
 /// write the native function that calls a Java callback
 fn write_callback(
     f: &mut dyn Printer,
-    config: &JniBindgenConfig,
+    config: &JniBindgenConfig<'_>,
     interface: &Handle<Interface<Validated>>,
     cb: &CallbackFunction<Validated>,
     ctx_variable_name: &Name,
@@ -99,7 +99,10 @@ fn write_callback(
             CallbackArgument::Class(class) => {
                 Some((&arg.name, class, destructors.get(&class.name)?))
             }
-            _ => None,
+            CallbackArgument::Basic(_)
+            | CallbackArgument::String(_)
+            | CallbackArgument::Iterator(_)
+            | CallbackArgument::Struct(_) => None,
         })
         .collect();
 

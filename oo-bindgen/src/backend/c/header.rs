@@ -99,7 +99,11 @@ pub(crate) fn generate_c_header(lib: &Library, path: &Path) -> FormattingResult<
                 Statement::ClassDeclaration(handle) => write_class_declaration(f, handle, lib)?,
                 Statement::FunctionDefinition(handle) => write_function(f, handle)?,
                 Statement::InterfaceDefinition(handle) => write_interface(f, handle.untyped())?,
-                _ => (),
+                Statement::ErrorType(_)
+                | Statement::ClassDefinition(_)
+                | Statement::StaticClassDefinition(_)
+                | Statement::IteratorDeclaration(_)
+                | Statement::CollectionDeclaration(_) => (),
             }
             f.newline()?;
         }

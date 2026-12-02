@@ -53,7 +53,11 @@ fn copy(f: &mut dyn Printer, source: &str) -> FormattingResult<()> {
 ///
 /// This function is typically called from a build.rs script in a target that builds
 /// the JNI shared library
-pub fn generate_jni(path: &Path, lib: &Library, config: &JniBindgenConfig) -> FormattingResult<()> {
+pub fn generate_jni(
+    path: &Path,
+    lib: &Library,
+    config: &JniBindgenConfig<'_>,
+) -> FormattingResult<()> {
     let mut f = FilePrinter::new(path)?;
     let package = config.java_package(&lib.settings.name);
     let mut bindings = Bindings::new();
@@ -100,7 +104,7 @@ pub fn generate_jni(path: &Path, lib: &Library, config: &JniBindgenConfig) -> Fo
 /// convert a native iterator into a Java list
 fn write_iterator_conversion(
     f: &mut dyn Printer,
-    config: &JniBindgenConfig,
+    config: &JniBindgenConfig<'_>,
     iter: &Handle<AbstractIterator<Validated>>,
 ) -> FormattingResult<()> {
     f.newline()?;
@@ -126,7 +130,7 @@ fn write_iterator_conversion(
 /// build the native collection from a Java list
 fn write_collection_conversion(
     f: &mut dyn Printer,
-    config: &JniBindgenConfig,
+    config: &JniBindgenConfig<'_>,
     col: &Handle<Collection<Validated>>,
 ) -> FormattingResult<()> {
     let ffi = format!(
@@ -143,7 +147,13 @@ fn write_collection_conversion(
         FunctionArgument::Basic(BasicType::Primitive(x)) => {
             (x.boxed_sig_type(), Some("_item.unbox(_env)?".to_string()))
         }
-        x => (x.sig_type(), x.to_rust("_item")),
+        x @ (FunctionArgument::Basic(BasicType::Duration(_) | BasicType::Enum(_))
+        | FunctionArgument::String(_)
+        | FunctionArgument::Collection(_)
+        | FunctionArgument::Struct(_)
+        | FunctionArgument::StructRef(_)
+        | FunctionArgument::ClassRef(_)
+        | FunctionArgument::Interface(_)) => (x.sig_type(), x.to_rust("_item")),
     };
 
     f.newline()?;
@@ -182,7 +192,7 @@ fn write_collection_conversion(
 fn write_functions(
     f: &mut dyn Printer,
     lib: &Library,
-    config: &JniBindgenConfig,
+    config: &JniBindgenConfig<'_>,
     package: &str,
     bindings: &mut Bindings,
 ) -> FormattingResult<()> {
@@ -206,12 +216,12 @@ fn write_functions(
                 .iter()
                 .map(|param| match raw {
                     Raw::Destructor => SigType::Primitive("jlong"),
-                    _ => param.arg_type.sig_type(),
+                    Raw::No | Raw::Constructor => param.arg_type.sig_type(),
                 })
                 .collect(),
             handle.return_type.get_value().map(|x| match raw {
                 Raw::Constructor => SigType::Primitive("jlong"),
-                _ => x.sig_type(),
+                Raw::No | Raw::Destructor => x.sig_type(),
             }),
             &format!("crate::functions::{}", handle.name),
         );
@@ -224,7 +234,7 @@ fn write_functions(
 fn write_function(
     f: &mut dyn Printer,
     lib: &Library,
-    config: &JniBindgenConfig,
+    config: &JniBindgenConfig<'_>,
     handle: &Handle<Function<Validated>>,
     raw: Raw,
 ) -> FormattingResult<()> {
@@ -237,7 +247,7 @@ fn write_function(
         .map(|param| {
             let local = match raw {
                 Raw::Destructor => "jni::sys::jlong".to_string(),
-                _ => local_type(param.arg_type.sig_type()),
+                Raw::No | Raw::Constructor => local_type(param.arg_type.sig_type()),
             };
             format!(", {}: {local}", param.name)
         })
@@ -257,7 +267,7 @@ fn write_function(
         for param in &handle.arguments {
             let converted = match raw {
                 Raw::Destructor => Some(format!("{} as *mut _", param.name)),
-                _ => param.arg_type.to_rust(&param.name),
+                Raw::No | Raw::Constructor => param.arg_type.to_rust(&param.name),
             };
             if let Some(converted) = converted {
                 f.writeln(&format!("let {} = {};", param.name, converted))?;
@@ -299,7 +309,7 @@ fn write_function(
 
         let converted = return_type.map(|x| match raw {
             Raw::Constructor => Some("_result as jni::sys::jlong".to_string()),
-            _ => x.maybe_convert("_result"),
+            Raw::No | Raw::Destructor => x.maybe_convert("_result"),
         });
         match converted {
             None if error_type.is_some() => f.writeln("Ok(())"),
@@ -326,7 +336,9 @@ fn write_function(
 fn local_type(sig: SigType) -> String {
     match sig {
         SigType::Primitive(x) => format!("jni::sys::{x}"),
-        x => format!("{}<'local>", x.rust_path()),
+        x @ (SigType::Builtin(_) | SigType::Java { .. } | SigType::Library { .. }) => {
+            format!("{}<'local>", x.rust_path())
+        }
     }
 }
 

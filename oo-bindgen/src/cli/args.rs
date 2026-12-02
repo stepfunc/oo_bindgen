@@ -70,8 +70,8 @@ pub(crate) struct Args {
     #[arg(long = "artifact-dir", short = 'a')]
     pub(crate) artifact_dir: Option<PathBuf>,
     /// Target triple to use to lookup the platform for generation, otherwise assume the HOST platform.
-    #[arg(long = "target", short = 'r')]
-    pub(crate) target_triple: Option<String>,
+    #[arg(long = "target", short = 'r', value_name = "TARGET", value_parser = parse_platform)]
+    pub(crate) target_platform: Option<&'static Platform>,
     /// generate doxygen documentation
     #[arg(long = "doxygen", default_value_t = false)]
     pub(crate) generate_doxygen: bool,
@@ -87,4 +87,10 @@ pub(crate) struct Args {
     /// Path(s) to extra files to include in the generated bindings
     #[arg(short = 'f', long = "extra-files")]
     pub(crate) extra_files: Vec<PathBuf>,
+}
+
+fn parse_platform(target_triple: &str) -> Result<&'static Platform, String> {
+    Platform::find(target_triple).ok_or_else(|| {
+        format!("unable to determine the platform from target triple: {target_triple}")
+    })
 }

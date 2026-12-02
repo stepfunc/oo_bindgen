@@ -267,19 +267,18 @@ impl<U: AsRef<str>> From<U> for DocString<Unvalidated> {
         let mut result = DocString::new();
         while let Some(start_idx) = from.find('{') {
             let (before_str, current_str) = from.split_at(start_idx);
-            if let Some(end_idx) = current_str.find('}') {
-                let (element_str, current_str) = current_str.split_at(end_idx + 1);
-                let element = DocStringElement::try_from(element_str)
-                    .expect("Invalid docstring: ill-formatted docstring element");
-
-                if !before_str.is_empty() {
-                    result.push(DocStringElement::Text(before_str.to_owned()));
-                }
-                result.push(element);
-                from = current_str;
-            } else {
-                panic!("Invalid docstring: no end bracket");
+            if !before_str.is_empty() {
+                result.push(DocStringElement::Text(before_str.to_owned()));
             }
+            let Some(end_idx) = current_str.find('}') else {
+                result.push(malformed(current_str));
+                return result;
+            };
+            let (element_str, current_str) = current_str.split_at(end_idx + 1);
+            result.push(
+                DocStringElement::try_from(element_str).unwrap_or_else(|_| malformed(element_str)),
+            );
+            from = current_str;
         }
 
         // Add remaining string
@@ -289,6 +288,10 @@ impl<U: AsRef<str>> From<U> for DocString<Unvalidated> {
 
         result
     }
+}
+
+fn malformed(text: &str) -> DocStringElement<Unvalidated> {
+    DocStringElement::Reference(Unvalidated::Malformed(text.to_owned()))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -354,6 +357,10 @@ pub enum Unvalidated {
     ///
     /// First string is the interface name, second is the method's name
     InterfaceMethod(String, String),
+    /// Text in braces that isn't a reference, or a brace that is never closed
+    ///
+    /// Parsing a docstring can't fail, so validation reports it
+    Malformed(String),
 }
 
 impl DocReference for Unvalidated {}
@@ -366,17 +373,16 @@ impl Unvalidated {
         args: Option<&[Name]>,
     ) -> BindResult<Validated> {
         match self {
+            Self::Malformed(text) => Err(BindingErrorVariant::DocMalformedReference {
+                symbol_name: symbol_name.to_string(),
+                text: text.clone(),
+            }
+            .into()),
             Self::Argument(name) => {
-                let args = match args {
-                    Some(args) => args,
-                    None => {
-                        return Err(BindingErrorVariant::DocInvalidArgumentContext {
-                            symbol_name: symbol_name.to_string(),
-                            ref_name: name.to_string(),
-                        }
-                        .into())
-                    }
-                };
+                let args = args.ok_or_else(|| BindingErrorVariant::DocInvalidArgumentContext {
+                    symbol_name: symbol_name.to_string(),
+                    ref_name: name.to_string(),
+                })?;
 
                 match args.iter().find(|arg| arg.as_ref() == name) {
                     Some(arg) => Ok(Validated::Argument(arg.clone())),
@@ -837,5 +843,32 @@ mod tests {
     #[test]
     fn parse_from_owned_string() {
         doc(format!("{{null}} this is a {}", "test"));
+    }
+
+    #[test]
+    fn parse_unknown_reference() {
+        let doc: DocString<Unvalidated> = "see {nope:x} here".into();
+        assert_eq!(
+            [
+                DocStringElement::Text("see ".to_owned()),
+                DocStringElement::Reference(Unvalidated::Malformed("{nope:x}".to_owned())),
+                DocStringElement::Text(" here".to_owned()),
+            ]
+            .as_ref(),
+            doc.elements.as_slice()
+        );
+    }
+
+    #[test]
+    fn parse_unclosed_brace() {
+        let doc: DocString<Unvalidated> = "see {param:x here".into();
+        assert_eq!(
+            [
+                DocStringElement::Text("see ".to_owned()),
+                DocStringElement::Reference(Unvalidated::Malformed("{param:x here".to_owned())),
+            ]
+            .as_ref(),
+            doc.elements.as_slice()
+        );
     }
 }

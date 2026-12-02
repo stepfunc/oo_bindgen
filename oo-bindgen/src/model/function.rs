@@ -68,18 +68,6 @@ impl From<FunctionReturnStructHandle> for FunctionReturnValue {
     }
 }
 
-impl From<FunctionReturnStructDeclaration> for FunctionReturnValue {
-    fn from(x: FunctionReturnStructDeclaration) -> Self {
-        FunctionReturnValue::StructRef(UniversalDeclarationOr::Specific(x))
-    }
-}
-
-impl From<UniversalStructDeclaration> for FunctionReturnValue {
-    fn from(x: UniversalStructDeclaration) -> Self {
-        FunctionReturnValue::StructRef(UniversalDeclarationOr::Universal(x))
-    }
-}
-
 impl From<Handle<Enum<Unvalidated>>> for FunctionReturnValue {
     fn from(x: Handle<Enum<Unvalidated>>) -> Self {
         BasicType::Enum(x).into()

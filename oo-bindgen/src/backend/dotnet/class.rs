@@ -41,11 +41,7 @@ pub(crate) fn generate(
             f.writeln(&format!(
                 "internal static {classname} FromNative(OoBindgenHandle self)"
             ))?;
-            blocked(f, |f| {
-                f.writeln(&format!(
-                    "return self.IsInvalid ? null : new {classname}(self);"
-                ))
-            })?;
+            blocked(f, |f| f.writeln(&format!("return new {classname}(self);")))?;
             f.newline()?;
 
             generate_native_handle(f, class.destructor.as_ref())?;

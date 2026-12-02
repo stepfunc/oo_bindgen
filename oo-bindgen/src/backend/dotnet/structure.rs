@@ -322,20 +322,15 @@ where
 
     f.newline()?;
 
-    // Convert from native ref to .NET
+    // Convert from native ref to .NET: only an iterator returns a struct by reference, and it
+    // checks for null first
     f.writeln(&format!(
         "internal static {struct_name} FromNativeRef(IntPtr native)"
     ))?;
     blocked(f, |f| {
-        f.writeln(&format!("{struct_name} handle = null;"))?;
-        f.writeln("if (native != IntPtr.Zero)")?;
-        blocked(f, |f| {
-            f.writeln(&format!(
-                "var nativeStruct = Marshal.PtrToStructure<{struct_native_name}>(native);"
-            ))?;
-            f.writeln("handle = FromNative(nativeStruct);")
-        })?;
-        f.writeln("return handle;")
+        f.writeln(&format!(
+            "return FromNative(Marshal.PtrToStructure<{struct_native_name}>(native));"
+        ))
     })
 }
 
@@ -436,7 +431,10 @@ where
             if !handle.has_default_initializer() {
                 // Internal parameter-less constructor
                 f.newline()?;
+                // FromNative sets every field
+                f.writeln("#pragma warning disable CS8618")?;
                 f.writeln(&format!("internal {}() {{ }}", handle.name().camel_case()))?;
+                f.writeln("#pragma warning restore CS8618")?;
             }
 
             Ok(())

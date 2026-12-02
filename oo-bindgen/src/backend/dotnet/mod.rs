@@ -67,7 +67,6 @@ pub(crate) fn generate_dotnet_bindings(
     logged::create_dir_all(&config.output_dir)?;
 
     generate_csproj(lib, config)?;
-    generate_targets_scripts(lib, config)?;
     generate_native_functions(lib, config)?;
     generate_constants(lib, config)?;
     generate_structs(lib, config)?;
@@ -111,6 +110,9 @@ fn generate_csproj(lib: &Library, config: &DotnetBindgenConfig) -> FormattingRes
         "    <TargetFramework>{TARGET_FRAMEWORK}</TargetFramework>"
     ))?;
 
+    f.writeln("    <Nullable>enable</Nullable>")?;
+    // the generated code must be nullable-correct, since its annotations are the library's API
+    f.writeln("    <WarningsAsErrors>$(WarningsAsErrors);Nullable</WarningsAsErrors>")?;
     f.writeln("    <GenerateDocumentationFile>true</GenerateDocumentationFile>")?;
     f.writeln("    <IncludeSymbols>true</IncludeSymbols>")?; // Include symbols
     f.writeln("    <SymbolPackageFormat>snupkg</SymbolPackageFormat>")?; // Use new file format
@@ -161,18 +163,10 @@ fn generate_csproj(lib: &Library, config: &DotnetBindgenConfig) -> FormattingRes
         f.writeln(&format!("    <Content Include=\"{}\" Link=\"{}\" Pack=\"true\" PackagePath=\"runtimes/{}/native\" CopyToOutputDirectory=\"PreserveNewest\" />", filepath.to_string_lossy(), filename, ps))?;
     }
 
-    // Include the target files to force the copying of DLLs of NuGet packages on .NET Framework
-    // See https://github.com/stepfunc/dnp3/issues/147
-    f.writeln(&format!("    <Content Include=\"build/net45/{}.targets\" Pack=\"true\" PackagePath=\"build/net45/\" />", lib.settings.name))?;
-    f.writeln(&format!("    <Content Include=\"buildTransitive/net45/{}.targets\" Pack=\"true\" PackagePath=\"buildTransitive/net45/\" />", lib.settings.name))?;
-
     f.writeln("  </ItemGroup>")?;
 
     // Dependencies and files to include
     f.writeln("  <ItemGroup>")?;
-    f.writeln(
-        "    <PackageReference Include=\"System.Collections.Immutable\" Version=\"1.7.1\" />",
-    )?;
     f.writeln(&format!(
         "    <None Include=\"{}\" Pack=\"true\" PackagePath=\"\" />",
         dunce::canonicalize(&lib.info.license_path)?.to_string_lossy()
@@ -186,69 +180,6 @@ fn generate_csproj(lib: &Library, config: &DotnetBindgenConfig) -> FormattingRes
     f.writeln("  </ItemGroup>")?;
 
     f.writeln("</Project>")
-}
-
-fn generate_targets_scripts(lib: &Library, config: &DotnetBindgenConfig) -> FormattingResult<()> {
-    // The target file is used to automatically copy the DLL to the build directory when using
-    // .NET Framework (Windows only). In .NET Core or .NET 5/6, the DLLs are automatically
-    // loaded from the appropriate runtime/*/native directory.
-    // This solution is based on gRPC library.
-    // We only support x64 Platform and .NET Framework 4.5 or higher.
-    // See https://github.com/stepfunc/dnp3/issues/147
-
-    // Main target file
-    {
-        let mut filename = config.output_dir.clone();
-        filename.push("build");
-        filename.push("net45");
-
-        fs::create_dir_all(&filename)?;
-
-        filename.push(lib.settings.name.to_string());
-        filename.set_extension("targets");
-        let mut f = FilePrinter::new(filename)?;
-
-        f.writeln("<?xml version=\"1.0\" encoding=\"utf-8\"?>")?;
-        f.writeln("<Project ToolsVersion=\"4.0\" xmlns=\"http://schemas.microsoft.com/developer/msbuild/2003\">")?;
-        f.writeln("  <ItemGroup>")?;
-
-        for p in config.platforms.iter() {
-            if let Some(ps) = dotnet_platform_string(&p.platform) {
-                if p.platform.target_os == OS::Windows && p.platform.target_arch == Arch::X86_64 {
-                    f.writeln(&format!("    <Content Condition=\"'$(Platform)' == 'x64'\" Include=\"$(MSBuildThisFileDirectory)../../runtimes/{}/native/{}\" Link=\"{}\" CopyToOutputDirectory=\"Always\" Visible=\"false\" NuGetPackageId=\"{}\" />", ps, p.platform.bin_filename(config.ffi_name), p.platform.bin_filename(config.ffi_name), lib.settings.name))?;
-                } else if p.platform.target_os == OS::Windows && p.platform.target_arch == Arch::X86
-                {
-                    f.writeln(&format!("    <Content Condition=\"'$(Platform)' == 'x86'\" Include=\"$(MSBuildThisFileDirectory)../../runtimes/{}/native/{}\" Link=\"{}\" CopyToOutputDirectory=\"Always\" Visible=\"false\" NuGetPackageId=\"{}\" />", ps, p.platform.bin_filename(config.ffi_name), p.platform.bin_filename(config.ffi_name), lib.settings.name))?;
-                }
-            }
-        }
-
-        f.writeln("  </ItemGroup>")?;
-        f.writeln("</Project>")?;
-    }
-
-    // Transistive target file (simply points to the main one)
-    {
-        let mut filename = config.output_dir.clone();
-        filename.push("buildTransitive");
-        filename.push("net45");
-
-        fs::create_dir_all(&filename)?;
-
-        filename.push(lib.settings.name.to_string());
-        filename.set_extension("targets");
-        let mut f = FilePrinter::new(filename)?;
-
-        f.writeln("<?xml version=\"1.0\" encoding=\"utf-8\"?>")?;
-        f.writeln("<Project ToolsVersion=\"4.0\" xmlns=\"http://schemas.microsoft.com/developer/msbuild/2003\">")?;
-        f.writeln(&format!(
-            "  <Import Project=\"$(MSBuildThisFileDirectory)../../build/net45/{}.targets\" />",
-            lib.settings.name
-        ))?;
-        f.writeln("</Project>")?;
-    }
-
-    Ok(())
 }
 
 fn generate_native_functions(lib: &Library, config: &DotnetBindgenConfig) -> FormattingResult<()> {

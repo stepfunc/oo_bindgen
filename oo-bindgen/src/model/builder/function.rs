@@ -64,6 +64,18 @@ impl<'a> FunctionBuilder<'a> {
     }
 
     pub fn build(self) -> BindResult<FunctionHandle> {
+        // an iterator's next function returns null after the last item; no other function's
+        // bindings handle a struct returned by reference
+        if self.function_type != FunctionCategory::IteratorNext {
+            if let Some(FunctionReturnValue::StructRef(x)) = self.return_type.get_value() {
+                return Err(BindingErrorVariant::FunctionReturnsStructReference {
+                    function_name: self.name,
+                    struct_name: x.untyped().name.clone(),
+                }
+                .into());
+            }
+        }
+
         let handle = Handle::new(Function {
             name: self.name,
             category: self.function_type,
@@ -313,5 +325,81 @@ impl<'a> FutureMethodBuilder<'a> {
             future,
             native_function: method.native_function,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::*;
+
+    fn library() -> LibraryBuilder {
+        let info = LibraryInfo {
+            description: String::new(),
+            project_url: String::new(),
+            repository: String::new(),
+            license_name: String::new(),
+            license_description: Vec::new(),
+            license_path: PathBuf::new(),
+            developers: Vec::new(),
+            logo_png: &[],
+        };
+        let settings = LibrarySettings::create(
+            "foo",
+            "foo",
+            ClassSettings::default(),
+            IteratorSettings::default(),
+            CollectionSettings::default(),
+            FutureSettings::default(),
+            InterfaceSettings::default(),
+        )
+        .unwrap();
+        LibraryBuilder::new(Version::new(1, 0, 0), info, settings)
+    }
+
+    fn point(lib: &mut LibraryBuilder) -> (UniversalStructDeclaration, UniversalStructHandle) {
+        let declaration = lib.declare_universal_struct("point").unwrap();
+        let handle = lib
+            .define_universal_struct(declaration.clone())
+            .unwrap()
+            .doc("doc")
+            .unwrap()
+            .add("x", Primitive::S32, "x")
+            .unwrap()
+            .end_fields()
+            .unwrap()
+            .build()
+            .unwrap();
+        (declaration, handle)
+    }
+
+    #[test]
+    fn rejects_returning_a_struct_by_reference() {
+        let mut lib = library();
+        let (declaration, _) = point(&mut lib);
+        let err = lib
+            .define_function("get_point")
+            .unwrap()
+            .returns(
+                FunctionReturnValue::StructRef(UniversalDeclarationOr::Universal(declaration)),
+                "point",
+            )
+            .unwrap()
+            .doc("doc")
+            .unwrap()
+            .build()
+            .unwrap_err();
+        assert!(matches!(
+            err.inner,
+            BindingErrorVariant::FunctionReturnsStructReference { .. }
+        ));
+    }
+
+    #[test]
+    fn iterator_returns_a_struct_by_reference() {
+        let mut lib = library();
+        let (_, point) = point(&mut lib);
+        lib.define_iterator("point_iterator", point).unwrap();
     }
 }

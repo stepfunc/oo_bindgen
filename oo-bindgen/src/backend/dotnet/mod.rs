@@ -111,6 +111,8 @@ fn generate_csproj(lib: &Library, config: &DotnetBindgenConfig) -> FormattingRes
     ))?;
 
     f.writeln("    <Nullable>enable</Nullable>")?;
+    // native adapters hold function pointers to their callbacks
+    f.writeln("    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>")?;
     // the generated code must be nullable-correct, since its annotations are the library's API
     f.writeln("    <WarningsAsErrors>$(WarningsAsErrors);Nullable</WarningsAsErrors>")?;
     f.writeln("    <GenerateDocumentationFile>true</GenerateDocumentationFile>")?;

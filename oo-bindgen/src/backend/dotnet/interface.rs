@@ -324,58 +324,26 @@ pub(crate) fn generate(
 
         // Create the native adapter
         f.writeln("[StructLayout(LayoutKind.Sequential)]")?;
-        f.writeln(&format!("internal struct {interface_name}NativeAdapter"))?;
+        f.writeln(&format!(
+            "internal unsafe struct {interface_name}NativeAdapter"
+        ))?;
         blocked(f, |f| {
-            // Define each delegate type
+            // a function pointer to each callback, then the context
             for cb in &interface.untyped().callbacks {
-                f.writeln("[UnmanagedFunctionPointer(CallingConvention.Cdecl)]")?; // C calling convetion
+                let types = cb
+                    .arguments
+                    .iter()
+                    .map(|arg| arg.arg_type.get_native_type())
+                    .chain(["IntPtr".to_string(), cb.return_type.get_native_type()])
+                    .collect::<Vec<String>>()
+                    .join(", ");
                 f.writeln(&format!(
-                    "private delegate {} {}_delegate(",
-                    cb.return_type.get_native_type(),
+                    "private delegate* unmanaged[Cdecl]<{types}> {};",
                     cb.name
                 ))?;
-                f.write(
-                    &cb.arguments
-                        .iter()
-                        .map(|arg| {
-                            format!(
-                                "{} {}",
-                                arg.arg_type.get_native_type(),
-                                arg.name.mixed_case()
-                            )
-                        })
-                        .chain(std::iter::once(format!(
-                            "IntPtr {}",
-                            lib.settings.interface.context_variable_name
-                        )))
-                        .collect::<Vec<String>>()
-                        .join(", "),
-                )?;
-                f.write(");")?;
-                f.writeln(&format!(
-                    "private static {}_delegate {}_static_delegate = {}NativeAdapter.{}_cb;",
-                    cb.name, cb.name, interface_name, cb.name
-                ))?;
             }
-
-            f.writeln("[UnmanagedFunctionPointer(CallingConvention.Cdecl)]")?; // C calling convetion
             f.writeln(&format!(
-                "private delegate void {destroy_func_name}_delegate(IntPtr arg);"
-            ))?;
-
-            f.writeln(&format!(
-                "private static {destroy_func_name}_delegate {destroy_func_name}_static_delegate = {interface_name}NativeAdapter.{destroy_func_name}_cb;"
-            ))?;
-
-            f.newline()?;
-
-            // Define each structure element that will be marshalled
-            for cb in &interface.untyped().callbacks {
-                f.writeln(&format!("private {}_delegate {};", cb.name, cb.name))?;
-            }
-
-            f.writeln(&format!(
-                "private {destroy_func_name}_delegate {destroy_func_name};"
+                "private delegate* unmanaged[Cdecl]<IntPtr, void> {destroy_func_name};"
             ))?;
             f.writeln(&format!("public IntPtr {ctx_variable_name};"))?;
 
@@ -386,32 +354,24 @@ pub(crate) fn generate(
                 "internal {interface_name}NativeAdapter({interface_name} impl)"
             ))?;
             blocked(f, |f| {
-                f.writeln("var _handle = GCHandle.Alloc(impl);")?;
-                f.newline()?;
-
                 for cb in &interface.untyped().callbacks {
-                    f.writeln(&format!(
-                        "this.{} = {}NativeAdapter.{}_static_delegate;",
-                        cb.name, interface_name, cb.name
-                    ))?;
-
-                    f.newline()?;
+                    f.writeln(&format!("this.{} = &{}_cb;", cb.name, cb.name))?;
                 }
-
                 f.writeln(&format!(
-                    "this.{destroy_func_name} = {interface_name}NativeAdapter.{destroy_func_name}_static_delegate;"
+                    "this.{destroy_func_name} = &{destroy_func_name}_cb;"
                 ))?;
-
                 f.writeln(&format!(
-                    "this.{ctx_variable_name} = GCHandle.ToIntPtr(_handle);"
-                ))?;
-                Ok(())
+                    "this.{ctx_variable_name} = GCHandle.ToIntPtr(GCHandle.Alloc(impl));"
+                ))
             })?;
 
-            // Define each delegate function
+            f.newline()?;
+
+            // Define each callback, which native code calls through its function pointer
             for cb in &interface.untyped().callbacks {
+                f.writeln(UNMANAGED_CALLERS_ONLY)?;
                 f.writeln(&format!(
-                    "internal static {} {}_cb(",
+                    "private static {} {}_cb(",
                     cb.return_type.get_native_type(),
                     cb.name
                 ))?;
@@ -454,9 +414,9 @@ pub(crate) fn generate(
                 f.newline()?;
             }
 
-            // destroy delegate
+            f.writeln(UNMANAGED_CALLERS_ONLY)?;
             f.writeln(&format!(
-                "internal static void {destroy_func_name}_cb(IntPtr arg)"
+                "private static void {destroy_func_name}_cb(IntPtr arg)"
             ))?;
 
             blocked(f, |f| {
@@ -470,6 +430,9 @@ pub(crate) fn generate(
         })
     })
 }
+
+/// native code calls an adapter method through a function pointer, with the C calling convention
+const UNMANAGED_CALLERS_ONLY: &str = "[UnmanagedCallersOnly(CallConvs = new[] { typeof(global::System.Runtime.CompilerServices.CallConvCdecl) })]";
 
 /// return the callback's fallback, in its native type, from a native adapter method
 fn write_fallback_return(

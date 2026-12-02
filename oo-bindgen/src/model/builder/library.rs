@@ -192,7 +192,7 @@ impl LibraryBuilder {
 
     pub fn build(mut self) -> BindResult<Library> {
         // Add the version function
-        self.define_function("version")?
+        self.define_function(VERSION_FUNCTION)?
             .returns(StringType, "Version number")?
             .doc("Get the version of the library as a string")?
             .build()?;

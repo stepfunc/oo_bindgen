@@ -1,4 +1,5 @@
 use anyhow::anyhow;
+use std::collections::HashSet;
 use std::path::Path;
 
 use crate::backend::*;
@@ -18,11 +19,21 @@ pub(crate) fn generate_cpp_file(lib: &Library, path: &Path) -> FormattingResult<
     f.writeln(&format!("#include \"{}.h\"", lib.settings.name))?;
     f.writeln(&format!("#include \"{}.hpp\"", lib.settings.name))?;
     f.newline()?;
+    f.writeln("#include <cstring>")?;
+    f.writeln("#include <stdexcept>")?;
+    f.writeln("#include <string>")?;
     // only callbacks report failures, and an unused function in an anonymous namespace warns
-    if lib.untyped_interfaces().any(|x| !x.callbacks.is_empty()) {
+    let reports_callback_failures = lib.untyped_interfaces().any(|x| !x.callbacks.is_empty());
+    if reports_callback_failures {
         f.writeln("#include <cstdio>")?;
         f.writeln("#include <exception>")?;
-        f.newline()?;
+    }
+    f.newline()?;
+    let checks_version = version_checked_functions(lib);
+    if !checks_version.is_empty() {
+        write_version_check(&mut f, lib)?;
+    }
+    if reports_callback_failures {
         write_callback_failure_reporter(&mut f)?;
     }
 
@@ -52,7 +63,7 @@ pub(crate) fn generate_cpp_file(lib: &Library, path: &Path) -> FormattingResult<
         write_collection_class_definitions(lib, f)?;
 
         // C++ wrappers around native functions that get used in class methods
-        write_function_wrappers(lib, f)?;
+        write_function_wrappers(lib, &checks_version, f)?;
 
         // collection class constructors destructors that call the functions wrappers
         write_collection_class_implementations(lib, f)?;
@@ -198,12 +209,31 @@ fn write_friend_classes(lib: &Library, f: &mut dyn Printer) -> FormattingResult<
     Ok(())
 }
 
-fn write_function_wrappers(lib: &Library, f: &mut dyn Printer) -> FormattingResult<()> {
+/// the functions whose C++ wrappers check the library's version: all but the destructors, which
+/// can't throw, and the version itself, which must stay readable after a mismatch
+fn version_checked_functions(lib: &Library) -> HashSet<&Name> {
+    let unchecked: HashSet<&Name> = lib
+        .classes()
+        .filter_map(|class| class.destructor.as_ref())
+        .map(|destructor| &destructor.function.name)
+        .chain(lib.collections().map(|col| &col.delete_func.name))
+        .collect();
+    lib.functions()
+        .map(|func| &func.name)
+        .filter(|name| !unchecked.contains(name) && **name != VERSION_FUNCTION)
+        .collect()
+}
+
+fn write_function_wrappers(
+    lib: &Library,
+    checks_version: &HashSet<&Name>,
+    f: &mut dyn Printer,
+) -> FormattingResult<()> {
     f.writeln("// C++ wrappers around native functions that do argument conversion and map errors to exceptions")?;
     f.writeln("// We don't convert the return type here as there are nuances that require it to be converted at the call site")?;
     namespace(f, "fn", |f| {
         for func in lib.functions() {
-            write_function_wrapper(f, func)?;
+            write_function_wrapper(f, func, checks_version.contains(&func.name))?;
         }
         Ok(())
     })?;
@@ -671,6 +701,7 @@ const RETURN_VALUE: &str = "_oo_bindgen_return_value";
 fn write_function_wrapper(
     f: &mut dyn Printer,
     func: &Handle<Function<Validated>>,
+    check_version: bool,
 ) -> FormattingResult<()> {
     fn write_return(f: &mut dyn Printer, ret: &FunctionReturnValue) -> FormattingResult<()> {
         let return_value = if ret.transform_in_wrapper() {
@@ -763,6 +794,9 @@ fn write_function_wrapper(
     ))?;
 
     blocked(f, |f| {
+        if check_version {
+            f.writeln("oo_bindgen_check_version();")?;
+        }
         let c_func_name = func.to_c_type();
         write_shadowed_conversions(f, func)?;
         match func.get_signature_type() {
@@ -1274,6 +1308,36 @@ fn write_callback_function(
 /// write the function that reports a callback that threw
 ///
 /// Its name contains `oo_bindgen`, which schema names can't, so no callback parameter shadows it.
+/// throw on the first call into a library whose version differs from the headers', as the C# and
+/// Java bindings do when they load it
+fn write_version_check(f: &mut dyn Printer, lib: &Library) -> FormattingResult<()> {
+    let version_function = format!("{}_{VERSION_FUNCTION}", lib.settings.c_ffi_prefix);
+    let version_macro = format!(
+        "{}_VERSION_STRING",
+        lib.settings.c_ffi_prefix.to_uppercase()
+    );
+    f.writeln("namespace {")?;
+    f.newline()?;
+    f.writeln("void oo_bindgen_check_version()")?;
+    blocked(f, |f| {
+        f.writeln("// the loaded library can't change, so compare once")?;
+        f.writeln(&format!(
+            "static const bool matches = std::strcmp({version_function}(), {version_macro}) == 0;"
+        ))?;
+        f.writeln("if (!matches) {")?;
+        indented(f, |f| {
+            f.writeln(&format!(
+                "throw std::runtime_error(std::string(\"{} version mismatch: the headers are \" {version_macro} \" but the loaded library is \") + {version_function}());",
+                lib.settings.name
+            ))
+        })?;
+        f.writeln("}")
+    })?;
+    f.newline()?;
+    f.writeln("}")?;
+    f.newline()
+}
+
 fn write_callback_failure_reporter(f: &mut dyn Printer) -> FormattingResult<()> {
     f.writeln("namespace {")?;
     f.newline()?;

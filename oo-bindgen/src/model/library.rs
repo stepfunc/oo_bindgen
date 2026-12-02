@@ -3,6 +3,9 @@ use std::rc::Rc;
 
 use crate::model::*;
 
+/// the function every library defines to report its version
+pub(crate) const VERSION_FUNCTION: &str = "version";
+
 #[derive(Clone, Debug)]
 pub(crate) enum Statement<D>
 where

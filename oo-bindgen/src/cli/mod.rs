@@ -28,7 +28,6 @@ pub fn run(settings: BindingBuilderSettings) {
     if args.build_dotnet {
         let mut builder = builders::dotnet::DotnetBindingBuilder::new(
             settings.clone(),
-            args.target_framework,
             platforms.dotnet,
             &args.extra_files,
         );

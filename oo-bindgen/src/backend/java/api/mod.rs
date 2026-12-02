@@ -3,6 +3,7 @@ use crate::model::*;
 use std::path::PathBuf;
 
 use crate::backend::java::api::nullable::{IsStruct, Nullable};
+use crate::backend::java::{Lifecycle, Raw};
 
 use self::conversion::*;
 use self::formatting::*;
@@ -313,6 +314,11 @@ fn generate_native_func_class(lib: &Library, config: &JavaBindgenConfig) -> Form
 
         f.newline()?;
 
+        // one daemon thread for the library destroys every instance that becomes unreachable
+        f.writeln("static final java.lang.ref.Cleaner CLEANER = java.lang.ref.Cleaner.create();")?;
+
+        f.newline()?;
+
         // Load the library
         f.writeln("static")?;
         blocked(f, |f| {
@@ -340,27 +346,14 @@ fn generate_native_func_class(lib: &Library, config: &JavaBindgenConfig) -> Form
 
         f.newline()?;
 
+        let lifecycle = Lifecycle::new(lib);
         for handle in lib.native_functions() {
             f.writeln(&format!(
                 "private static native {} {}(",
-                handle.return_type.as_java_primitive(),
+                native_return_type(handle, lifecycle.raw(handle)),
                 handle.name
             ))?;
-
-            let args = handle
-                .arguments
-                .iter()
-                .map(|param| {
-                    format!(
-                        "{} {}",
-                        param.arg_type.as_java_primitive(),
-                        param.name.mixed_case()
-                    )
-                })
-                .collect::<Vec<String>>()
-                .join(", ");
-
-            f.write(&args)?;
+            f.write(&native_params(handle, lifecycle.raw(handle)))?;
             f.write(");")?;
             f.newline()?;
         }
@@ -369,29 +362,19 @@ fn generate_native_func_class(lib: &Library, config: &JavaBindgenConfig) -> Form
         f.writeln("static class Wrapped")?;
         blocked(f, |f| {
             for handle in lib.native_functions() {
+                let raw = lifecycle.raw(handle);
                 f.writeln(&format!(
                     "static {} {}(",
-                    handle.return_type.as_java_primitive(),
+                    native_return_type(handle, raw),
                     handle.name
                 ))?;
-
-                let args = handle
-                    .arguments
-                    .iter()
-                    .map(|param| {
-                        format!(
-                            "{} {}",
-                            param.arg_type.as_java_primitive(),
-                            param.name.mixed_case()
-                        )
-                    })
-                    .collect::<Vec<String>>()
-                    .join(", ");
-
-                f.write(&args)?;
+                f.write(&native_params(handle, raw))?;
                 f.write(")")?;
                 blocked(f, |f| {
-                    write_null_checks(f, &handle.arguments)?;
+                    // a destructor receives the address of the instance
+                    if raw != Raw::Destructor {
+                        write_null_checks(f, &handle.arguments)?;
+                    }
                     let arg_names = handle
                         .arguments
                         .iter()
@@ -411,6 +394,30 @@ fn generate_native_func_class(lib: &Library, config: &JavaBindgenConfig) -> Form
 
         Ok(())
     })
+}
+
+/// Java type returned by a native function: a constructor returns the address of the instance
+fn native_return_type(handle: &Function<Validated>, raw: Raw) -> String {
+    match raw {
+        Raw::Constructor => "long".to_string(),
+        _ => handle.return_type.as_java_primitive(),
+    }
+}
+
+/// Java parameters of a native function: a destructor receives the address of the instance
+fn native_params(handle: &Function<Validated>, raw: Raw) -> String {
+    handle
+        .arguments
+        .iter()
+        .map(|param| {
+            let java_type = match raw {
+                Raw::Destructor => "long".to_string(),
+                _ => param.arg_type.as_java_primitive(),
+            };
+            format!("{java_type} {}", param.name.mixed_case())
+        })
+        .collect::<Vec<String>>()
+        .join(", ")
 }
 
 fn generate_constants(lib: &Library, config: &JavaBindgenConfig) -> FormattingResult<()> {

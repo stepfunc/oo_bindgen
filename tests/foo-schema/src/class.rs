@@ -99,6 +99,18 @@ pub fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
         .doc("Run {param:collector}, then report whether {param:instance} was destroyed. Requires {class:test_class.observe_destruction()}.")?
         .build_static("arg_destroyed_during_call")?;
 
+    let create_observed = lib
+        .define_function("create_observed")?
+        .param("value", Primitive::U32, "Value")?
+        .param(
+            "flag",
+            destruction_flag.clone(),
+            "Flag to set when the instance is destroyed",
+        )?
+        .returns(test_class.clone(), "New instance, which the caller owns")?
+        .doc("Create an instance that sets {param:flag} when it's destroyed")?
+        .build_static("create_observed")?;
+
     let construction_counter = lib
         .define_function("construction_counter")?
         .returns(Primitive::U32, "Number of calls to the constructor")?
@@ -116,8 +128,68 @@ pub fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
         .method(destroyed_during_call)?
         .method(destroyed_during_conversion)?
         .static_method(arg_destroyed_during_call)?
+        .static_method(create_observed)?
         .static_method(construction_counter)?
         .doc("A test class")?
+        .build()?;
+
+    // after the class, so that the C++ conversion of an instance is defined before the callback
+    // that uses it
+    define_hand_over(lib, test_class, destruction_flag)
+}
+
+/// A function that hands an owned instance to a callback
+fn define_hand_over(
+    lib: &mut LibraryBuilder,
+    test_class: ClassDeclarationHandle,
+    destruction_flag: ClassDeclarationHandle,
+) -> BackTraced<()> {
+    // the label is converted before the instance, so a label that fails to convert tests that an
+    // instance which is never delivered is still destroyed
+    let instance_label = lib
+        .define_enum("instance_label")?
+        .push("first", "The only label")?
+        .doc("Label passed to a {interface:instance_receiver} ahead of the instance")?
+        .build()?;
+
+    let instance_receiver = lib
+        .define_interface(
+            "instance_receiver",
+            "Receives an instance that native code hands over",
+        )?
+        .begin_callback(
+            "on_instance",
+            "Receive an instance, which the receiver owns",
+        )?
+        .param(
+            "label",
+            instance_label,
+            "Label converted before the instance",
+        )?
+        .param("instance", test_class, "Instance handed over")?
+        .end_callback()?
+        .build_sync()?;
+
+    let hand_over_instance = lib
+        .define_function("hand_over_instance")?
+        .param("value", Primitive::U32, "Value of the instance")?
+        .param(
+            "flag",
+            destruction_flag,
+            "Flag to set when the instance is destroyed",
+        )?
+        .param(
+            "valid_label",
+            Primitive::Bool,
+            "False to pass a label that isn't a value of {enum:instance_label}, so that converting it fails",
+        )?
+        .param("receiver", instance_receiver, "Receives the instance")?
+        .doc("Create an instance that sets {param:flag} when it's destroyed, and hand it to {param:receiver}")?
+        .build_static("hand_over_instance")?;
+
+    lib.define_static_class("hand_over_helper")?
+        .static_method(hand_over_instance)?
+        .doc("Hands instances to callbacks")?
         .build()?;
 
     Ok(())

@@ -13,6 +13,21 @@ pub(crate) fn generate(
 ) -> FormattingResult<()> {
     let ctx_variable_name = lib.settings.interface.context_variable_name.clone();
     let destroy_func_name = lib.settings.interface.destroy_func_name.clone();
+    // the destructor of each class, which a callback that receives an instance must call if no
+    // wrapper adopts it
+    let destructors: std::collections::HashMap<Name, String> = lib
+        .classes()
+        .filter_map(|class| {
+            let destructor = class.destructor.as_ref()?;
+            Some((
+                class.name().clone(),
+                format!(
+                    "{}::ffi::{}_{}",
+                    config.ffi_name, lib.settings.c_ffi_prefix, destructor.function.name
+                ),
+            ))
+        })
+        .collect();
 
     for interface in lib.untyped_interfaces() {
         let interface_name = interface.name.camel_case();
@@ -60,7 +75,7 @@ pub(crate) fn generate(
         f.writeln("}")?;
 
         for cb in &interface.callbacks {
-            write_callback(f, config, interface, cb, &ctx_variable_name)?;
+            write_callback(f, config, interface, cb, &ctx_variable_name, &destructors)?;
         }
     }
 
@@ -74,7 +89,20 @@ fn write_callback(
     interface: &Handle<Interface<Validated>>,
     cb: &CallbackFunction<Validated>,
     ctx_variable_name: &Name,
+    destructors: &std::collections::HashMap<Name, String>,
 ) -> FormattingResult<()> {
+    // instances handed over to the callback, with their destructors
+    let owned: Vec<(&Name, &ClassDeclarationHandle, &String)> = cb
+        .arguments
+        .iter()
+        .filter_map(|arg| match &arg.arg_type {
+            CallbackArgument::Class(class) => {
+                Some((&arg.name, class, destructors.get(&class.name)?))
+            }
+            _ => None,
+        })
+        .collect();
+
     let params = cb
         .arguments
         .iter()
@@ -101,6 +129,12 @@ fn write_callback(
         interface.name, cb.name,
     ))?;
     indented(f, |f| {
+        // owned before anything can fail, so that an instance is destroyed if it isn't delivered
+        for (name, _, destroy) in &owned {
+            f.writeln(&format!(
+                "let {name} = crate::util::Owned::new({name}, {destroy});"
+            ))?;
+        }
         f.writeln(&format!(
             "crate::util::call_java::<{}, _>(\"{}.{}\", {ctx_variable_name}, {}, |_env, _this| {{",
             interface.name.camel_case(),
@@ -110,7 +144,14 @@ fn write_callback(
         ))?;
         indented(f, |f| {
             for arg in &cb.arguments {
-                if let Some(conversion) = arg.arg_type.maybe_convert(&arg.name) {
+                if let Some((_, class, _)) = owned.iter().find(|(name, _, _)| **name == arg.name) {
+                    f.writeln(&format!(
+                        "let {} = {}.adopt(|x| {}::new(_env, x))?;",
+                        arg.name,
+                        arg.name,
+                        class.sig_type().rust()
+                    ))?;
+                } else if let Some(conversion) = arg.arg_type.maybe_convert(&arg.name) {
                     f.writeln(&format!("let {} = {conversion};", arg.name))?;
                 }
             }

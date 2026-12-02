@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Disabled;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 
 import static org.assertj.core.api.Assertions.*;
@@ -66,5 +67,31 @@ class ThreadTest {
             BrokenMathException cause = (BrokenMathException) ex.getCause();
             assertThat(cause.error).isEqualTo(MathIsBroken.DROPPED);
         }
+    }
+
+    // catches a pending request keeping the instance it was made on reachable, so that the
+    // instance is never destroyed and the request never completes
+    @Test
+    void pendingRequestDoesNotKeepInstanceReachable() throws Exception {
+        CompletableFuture<UInteger> pending = startHeldAdd();
+
+        // System.gc() is only a request, so ask until cleanup runs or the deadline passes
+        long deadline = System.nanoTime() + 10_000_000_000L;
+        while (!pending.isDone() && System.nanoTime() < deadline) {
+            System.gc();
+            Thread.sleep(10);
+        }
+
+        assertThat(pending).isCompletedExceptionally();
+        assertThatThrownBy(pending::get)
+                .cause()
+                .isInstanceOfSatisfying(BrokenMathException.class, ex -> assertThat(ex.error).isEqualTo(MathIsBroken.DROPPED));
+    }
+
+    // destroying the instance completes the held request
+    private static CompletableFuture<UInteger> startHeldAdd() {
+        ThreadClass tc = new ThreadClass(uint(42), v -> {});
+        tc.holdNextAdd();
+        return tc.add(uint(4)).toCompletableFuture();
     }
 }

@@ -177,6 +177,39 @@ pub(crate) fn from_list<T>(
     Ok(collection)
 }
 
+/// An instance that native code handed over, which it destroys unless a Java wrapper adopts it
+///
+/// Native code owns the instance from the moment it receives it until the wrapper exists, so
+/// whatever fails in between, such as converting another argument first or constructing the
+/// wrapper, destroys it exactly once. The wrapper's constructor registers its cleanup as its last
+/// step, so a constructor that throws has registered none.
+pub(crate) struct Owned<T> {
+    instance: *mut T,
+    destroy: unsafe extern "C" fn(*mut T),
+}
+
+impl<T> Owned<T> {
+    pub(crate) fn new(instance: *mut T, destroy: unsafe extern "C" fn(*mut T)) -> Self {
+        Self { instance, destroy }
+    }
+
+    /// Construct the wrapper from the instance's address, which then owns the instance
+    pub(crate) fn adopt<R>(self, wrap: impl FnOnce(jni::sys::jlong) -> Result<R>) -> Result<R> {
+        let wrapper = wrap(self.instance as jni::sys::jlong)?;
+        std::mem::forget(self);
+        Ok(wrapper)
+    }
+}
+
+impl<T> Drop for Owned<T> {
+    fn drop(&mut self) {
+        if !self.instance.is_null() {
+            // safety: the native library handed over the instance and no wrapper adopted it
+            unsafe { (self.destroy)(self.instance) }
+        }
+    }
+}
+
 /// Create the context of a native interface: a global reference to the Java implementation
 pub(crate) fn new_context(env: &Env, obj: &JObject) -> Result<*mut c_void> {
     Ok(env.new_global_ref(obj)?.into_raw().cast())

@@ -3,6 +3,7 @@ use crate::model::*;
 
 use crate::backend::java::jni::binding::{Binding, Bindings};
 use crate::backend::java::jni::conversion::*;
+use crate::backend::java::{Lifecycle, Raw};
 
 use std::path::Path;
 
@@ -62,7 +63,7 @@ pub fn generate_jni(path: &Path, lib: &Library, config: &JniBindgenConfig) -> Fo
         enums::generate(f, lib, &package, &mut bindings)
     })?;
     module("classes", &mut f, |f| {
-        classes::generate(f, lib, &package, &mut bindings)
+        classes::generate(f, lib, config, &package, &mut bindings)
     })?;
     module("structs", &mut f, |f| {
         structs::generate(f, lib, config, &package, &mut bindings)
@@ -195,18 +196,26 @@ fn write_functions(
         format!("{package}.NativeFunctions"),
         package,
     );
+    let lifecycle = Lifecycle::new(lib);
     for handle in lib.native_functions() {
+        let raw = lifecycle.raw(handle);
         binding.static_native_method(
             &handle.name,
             handle
                 .arguments
                 .iter()
-                .map(|param| param.arg_type.sig_type())
+                .map(|param| match raw {
+                    Raw::Destructor => SigType::Primitive("jlong"),
+                    _ => param.arg_type.sig_type(),
+                })
                 .collect(),
-            handle.return_type.get_value().map(|x| x.sig_type()),
+            handle.return_type.get_value().map(|x| match raw {
+                Raw::Constructor => SigType::Primitive("jlong"),
+                _ => x.sig_type(),
+            }),
             &format!("crate::functions::{}", handle.name),
         );
-        write_function(f, lib, config, handle)?;
+        write_function(f, lib, config, handle, raw)?;
     }
     bindings.write(f, binding)
 }
@@ -217,6 +226,7 @@ fn write_function(
     lib: &Library,
     config: &JniBindgenConfig,
     handle: &Handle<Function<Validated>>,
+    raw: Raw,
 ) -> FormattingResult<()> {
     let error_type = handle.error_type.get();
     let return_type = handle.return_type.get_value();
@@ -225,15 +235,16 @@ fn write_function(
         .arguments
         .iter()
         .map(|param| {
-            format!(
-                ", {}: {}",
-                param.name,
-                local_type(param.arg_type.sig_type())
-            )
+            let local = match raw {
+                Raw::Destructor => "jni::sys::jlong".to_string(),
+                _ => local_type(param.arg_type.sig_type()),
+            };
+            format!(", {}: {local}", param.name)
         })
         .collect::<String>();
     let returns = match return_type {
         None => "()".to_string(),
+        Some(_) if raw == Raw::Constructor => "jni::sys::jlong".to_string(),
         Some(x) => local_type(x.sig_type()),
     };
 
@@ -244,7 +255,11 @@ fn write_function(
     ))?;
     indented(f, |f| {
         for param in &handle.arguments {
-            if let Some(converted) = param.arg_type.to_rust(&param.name) {
+            let converted = match raw {
+                Raw::Destructor => Some(format!("{} as *mut _", param.name)),
+                _ => param.arg_type.to_rust(&param.name),
+            };
+            if let Some(converted) = converted {
                 f.writeln(&format!("let {} = {};", param.name, converted))?;
             }
         }
@@ -282,13 +297,17 @@ fn write_function(
             }
         };
 
-        match return_type {
+        let converted = return_type.map(|x| match raw {
+            Raw::Constructor => Some("_result as jni::sys::jlong".to_string()),
+            _ => x.maybe_convert("_result"),
+        });
+        match converted {
             None if error_type.is_some() => f.writeln("Ok(())"),
             None => {
                 f.writeln(&format!("{value};"))?;
                 f.writeln("Ok(())")
             }
-            Some(return_type) => match return_type.maybe_convert("_result") {
+            Some(converted) => match converted {
                 None => f.writeln(&format!("Ok({value})")),
                 Some(converted) => {
                     f.writeln(&format!("let _result = {value};"))?;

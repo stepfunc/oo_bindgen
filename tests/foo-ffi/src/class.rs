@@ -52,6 +52,28 @@ pub unsafe fn test_class_observe_destruction(
     testclass.destroyed = Some(flag.0.clone());
 }
 
+pub unsafe fn create_observed(value: u32, flag: *mut DestructionFlag) -> *mut TestClass {
+    let instance = test_class_create(value);
+    test_class_observe_destruction(instance, flag);
+    instance
+}
+
+pub unsafe fn hand_over_instance(
+    value: u32,
+    flag: *mut DestructionFlag,
+    valid_label: bool,
+    receiver: crate::ffi::InstanceReceiver,
+) {
+    let instance = create_observed(value, flag);
+    if valid_label {
+        receiver.on_instance(crate::ffi::InstanceLabel::First, instance);
+    } else {
+        // through the pointer, so that a label that isn't a value of the enum reaches the binding
+        let on_instance = receiver.on_instance.expect("no on_instance callback");
+        on_instance(-1, instance, receiver.ctx);
+    }
+}
+
 pub unsafe fn construction_counter() -> u32 {
     CONSTRUCTION_COUNTER.load(Ordering::SeqCst)
 }

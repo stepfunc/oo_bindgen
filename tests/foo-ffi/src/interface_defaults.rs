@@ -1,5 +1,5 @@
 pub(crate) fn invoke_do_nothing(cb: crate::ffi::DefaultedInterface) {
-    cb.do_nothing()
+    cb.do_nothing(42)
 }
 
 pub(crate) fn get_bool_value(cb: crate::ffi::DefaultedInterface) -> bool {

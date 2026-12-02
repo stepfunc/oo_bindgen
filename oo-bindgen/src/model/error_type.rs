@@ -59,10 +59,6 @@ where
     pub(crate) fn get(&self) -> Option<&ErrorType<D>> {
         self.inner.as_ref()
     }
-
-    pub(crate) fn is_some(&self) -> bool {
-        self.inner.is_some()
-    }
 }
 
 impl OptionalErrorType<Unvalidated> {

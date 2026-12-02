@@ -21,6 +21,11 @@ public class ErrorTest {
     }
 
     @Test
+    public void ReturnsValueFromFunctionWithoutArguments() {
+        assertThat(ClassWithPassword.getMagicNumber()).isEqualTo(uint(42));
+    }
+
+    @Test
     public void ValidatePasswordThrowsOnBadPassword() {
         assertThatThrownBy(() -> {
             ClassWithPassword.validatePassword("hi!");

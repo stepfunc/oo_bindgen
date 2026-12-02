@@ -39,14 +39,14 @@ static void check_struct(foo_structure_t* x)
     check_inner_struct(&x->inner_structure);
 }
 
-static void test_struct_init()
+static void test_struct_init(void)
 {
-    foo_empty_interface_t empty = { NULL };
+    foo_empty_interface_t empty = { 0 };
     foo_structure_t test = foo_structure_init(foo_inner_structure_init(empty));
     check_struct(&test);
 }
 
-void structure_tests()
+void structure_tests(void)
 {
     test_struct_init();
 }

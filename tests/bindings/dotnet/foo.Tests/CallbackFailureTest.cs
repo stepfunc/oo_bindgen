@@ -40,7 +40,7 @@ namespace foo.Tests
             public uint GetU32Value() { return 42; }
             public TimeSpan GetDurationMs() { return TimeSpan.FromMilliseconds(42); }
             public SwitchPosition GetSwitchPosition() { return SwitchPosition.On; }
-            public void DoNothing() {}
+            public void DoNothing(uint value) {}
 
             public WrappedNumber GetWrappedNumber()
             {

@@ -36,6 +36,11 @@ static void test_static_method_that_throws()
     assert(foo::ClassWithPassword::get_special_value(std::string(CORRECT_PASSWORD)) == MAGIC_NUMBER);
 }
 
+static void test_static_method_without_arguments()
+{
+    assert(foo::ClassWithPassword::get_magic_number() == MAGIC_NUMBER);
+}
+
 static void test_defensive_exception_after_move()
 {
     foo::ClassWithPassword instance(std::string(CORRECT_PASSWORD));
@@ -53,6 +58,7 @@ static void test_defensive_exception_after_move()
 
 void error_tests()
 {
+    test_static_method_without_arguments();
     test_constructor_that_throws();
     test_static_method_that_throws();
     test_defensive_exception_after_move();

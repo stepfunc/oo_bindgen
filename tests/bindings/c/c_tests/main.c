@@ -1,16 +1,16 @@
-void version_tests();
-void constant_tests();
-void enum_tests();
-void error_tests();
-void duration_tests();
-void primitive_iterator_tests();
-void string_tests();
-void structure_tests();
-void callback_tests();
-void iterator_tests();
-void universal_tests();
+void version_tests(void);
+void constant_tests(void);
+void enum_tests(void);
+void error_tests(void);
+void duration_tests(void);
+void primitive_iterator_tests(void);
+void string_tests(void);
+void structure_tests(void);
+void callback_tests(void);
+void iterator_tests(void);
+void universal_tests(void);
 
-int main()
+int main(void)
 {
     version_tests();
     constant_tests();

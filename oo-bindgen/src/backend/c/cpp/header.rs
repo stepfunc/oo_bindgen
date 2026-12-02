@@ -508,22 +508,23 @@ fn print_interface(
                         args
                     ))?;
                 }
-                Some(None) => {
-                    f.writeln(&format!(
-                        "virtual {} {}({}) {{}};",
-                        cb.return_type.get_cpp_callback_return_type(),
-                        cb.core_cpp_type(),
-                        args
-                    ))?;
-                }
-                Some(Some(value)) => {
+                Some(value) => {
                     f.writeln(&format!(
                         "virtual {} {}({}) {{",
                         cb.return_type.get_cpp_callback_return_type(),
                         cb.core_cpp_type(),
                         args
                     ))?;
-                    indented(f, |f| f.writeln(&format!("return {value};")))?;
+                    indented(f, |f| {
+                        // a default ignores its arguments, which -Wunused-parameter would flag
+                        for arg in cb.arguments.iter() {
+                            f.writeln(&format!("(void){};", arg.core_cpp_type()))?;
+                        }
+                        match value {
+                            Some(value) => f.writeln(&format!("return {value};")),
+                            None => Ok(()),
+                        }
+                    })?;
                     f.writeln("}")?;
                 }
             }

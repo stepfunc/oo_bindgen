@@ -18,6 +18,9 @@
 * :bell: Only an iterator's next function can return a struct by reference, so a schema can no longer pass a struct declaration to `returns()`. The generated C++ didn't compile such a return.
 * :bell: Names can't be `runnable` or `throwable`, which would shadow the `java.lang` types that generated Java uses.
 * :shield: Java classes register their cleanup with a `java.lang.ref.Cleaner`, one per library, instead of overriding `finalize()`, which Java deprecates for removal. The cleanup holds only the native pointer, so it never keeps an instance reachable, and the public `finalize()` method is gone. An instance that native code hands to Java, as a return value or a callback argument, is destroyed exactly once if Java can't wrap it, including when converting an earlier callback argument fails.
+* :beetle: The generated C header passes the `out` parameter of a function that can fail and returns a value even when the function takes no other arguments. The prototype left it out, so it didn't match the library.
+* :wrench: The generated C and C++ headers compile without warnings with gcc and clang under `-Wall -Wextra -Wpedantic`, from C99 and C++14 up: a function without parameters is declared `(void)`, each struct typedef appears once, header helpers are `static inline`, and default callback bodies use their parameters.
+* :bell: A struct needs at least one field. C doesn't allow an empty struct, and C++ and Rust disagree on its size.
 
 ### 0.8.9 ###
 * :beetle: The generated CMake package no longer sets `CMAKE_CXX_STANDARD` to 11 in the project that finds it, which lowered the C++ standard of the project's own targets. It still requires C++14 for targets that link the library.

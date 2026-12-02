@@ -99,6 +99,13 @@ where
             }
         };
 
+        if self.fields.is_empty() {
+            return Err(BindingErrorVariant::StructHasNoFields {
+                name: self.declaration.name().clone(),
+            }
+            .into());
+        }
+
         Ok(StructMethodBuilder {
             lib: self.lib,
             visibility: self.visibility,
@@ -270,5 +277,30 @@ where
 
         self.builder.initializers.push(initializer);
         Ok(self.builder)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::builder::test_support::library;
+
+    #[test]
+    fn rejects_a_struct_without_fields() {
+        let mut lib = library();
+        let declaration = lib.declare_universal_struct("empty").unwrap();
+        let Err(err) = lib
+            .define_universal_struct(declaration)
+            .unwrap()
+            .doc("doc")
+            .unwrap()
+            .end_fields()
+        else {
+            panic!("a struct without fields should be rejected");
+        };
+        assert!(matches!(
+            err.inner,
+            BindingErrorVariant::StructHasNoFields { ref name } if name == "empty"
+        ));
     }
 }

@@ -5,6 +5,7 @@
 
 void receive_range(foo_range_iterator_t* it, void* ctx)
 {
+    (void)ctx;
     uint32_t* value = NULL;
     for (uint32_t i = 1; i <= 3; ++i)
     {
@@ -16,7 +17,7 @@ void receive_range(foo_range_iterator_t* it, void* ctx)
     assert(!foo_range_iterator_next(it));
 }
 
-void primitive_iterator_tests()
+void primitive_iterator_tests(void)
 {
     foo_range_receiver_t receiver = {
         .on_range = &receive_range

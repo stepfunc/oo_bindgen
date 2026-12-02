@@ -148,8 +148,8 @@ where
 
     doxygen(f, |f| doxygen_print(f, &doc))?;
 
-    // Write the struct definition
-    f.writeln(&format!("typedef struct {}", handle.to_c_type()))?;
+    // the declaration already wrote the typedef, which C99 doesn't allow twice
+    f.writeln(&format!("struct {}", handle.to_c_type()))?;
     f.writeln("{")?;
     indented(f, |f| {
         for element in &handle.fields {
@@ -170,7 +170,7 @@ where
         }
         Ok(())
     })?;
-    f.writeln(&format!("}} {};", handle.to_c_type()))?;
+    f.writeln("};")?;
 
     // user should never try to initialize opaque structs, so don't suggest this is OK
     if handle.visibility != Visibility::Private {
@@ -278,15 +278,15 @@ where
         Ok(())
     })?;
 
-    let params = handle
-        .fields()
-        .filter(|f| !initializer.values.iter().any(|cf| cf.name == f.name))
-        .map(|el| format!("{} {}", el.field_type.to_c_type(), el.name))
-        .collect::<Vec<String>>()
-        .join(", ");
+    let params = c_parameter_list(
+        handle
+            .initializer_args(initializer.clone())
+            .map(|el| format!("{} {}", el.field_type.to_c_type(), el.name)),
+    );
 
+    // inline: an unused static function in a header warns in every file that includes it
     f.writeln(&format!(
-        "static {} {}({})",
+        "static inline {} {}({})",
         handle.to_c_type(),
         initializer_function(handle.settings(), handle.name(), &initializer.name),
         params
@@ -345,7 +345,7 @@ fn write_enum_definition(
         f.writeln("@returns String representation")
     })?;
     f.writeln(&format!(
-        "static const char* {}_{}_to_string({} value)",
+        "static inline const char* {}_{}_to_string({} value)",
         handle.settings.c_ffi_prefix,
         handle.name,
         handle.to_c_type()
@@ -463,41 +463,37 @@ fn write_function(
 ) -> FormattingResult<()> {
     write_function_docs(f, handle)?;
 
-    if let Some(error_type) = &handle.error_type.get() {
-        f.writeln(&format!(
-            "{} {}_{}(",
-            error_type.inner.to_c_type(),
-            handle.settings.c_ffi_prefix,
-            handle.name
-        ))?;
-    } else {
-        f.writeln(&format!(
-            "{} {}_{}(",
-            handle.return_type.to_c_type(),
-            handle.settings.c_ffi_prefix,
-            handle.name
-        ))?;
-    }
+    // a function that can fail returns its error and passes any value out
+    let (return_type, out_param) = match handle.get_signature_type() {
+        SignatureType::NoErrorNoReturn | SignatureType::NoErrorWithReturn(..) => {
+            (handle.return_type.to_c_type(), None)
+        }
+        SignatureType::ErrorNoReturn(err) => (err.inner.to_c_type(), None),
+        SignatureType::ErrorWithReturn(err, ret, _) => (
+            err.inner.to_c_type(),
+            Some(format!("{}* out", ret.to_c_type())),
+        ),
+    };
 
-    f.write(
-        &handle
+    let params = c_parameter_list(
+        handle
             .arguments
             .iter()
             .map(|param| format!("{} {}", param.arg_type.to_c_type(), param.name))
-            .collect::<Vec<String>>()
-            .join(", "),
-    )?;
+            .chain(out_param),
+    );
 
-    if handle.error_type.is_some() {
-        if let Some(x) = &handle.return_type.get_value() {
-            if !handle.arguments.is_empty() {
-                f.write(", ")?;
-                f.write(&format!("{}* out", x.to_c_type()))?;
-            }
-        }
+    f.writeln(&format!("{return_type} {}({params});", handle.to_c_type()))
+}
+
+/// before C23, an empty parameter list declares a function with unspecified parameters
+fn c_parameter_list(params: impl Iterator<Item = String>) -> String {
+    let params: Vec<String> = params.collect();
+    if params.is_empty() {
+        "void".to_string()
+    } else {
+        params.join(", ")
     }
-
-    f.write(");")
 }
 
 pub(crate) fn callback_parameters(func: &CallbackFunction<Validated>) -> String {

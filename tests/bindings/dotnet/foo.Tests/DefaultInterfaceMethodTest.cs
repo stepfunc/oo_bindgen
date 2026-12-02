@@ -31,7 +31,7 @@ namespace foo.Tests
         {
             IDefaultedInterface di = new DefaultInterfaceImpl();
 
-            di.DoNothing();
+            di.DoNothing(42);
             Assert.True(di.GetBoolValue());
             Assert.Equal(42, di.GetI32Value());
             Assert.Equal(42u, di.GetU32Value());

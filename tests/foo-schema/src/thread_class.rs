@@ -89,6 +89,11 @@ pub fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
         .doc("Next time {class:thread_class.add()} is called, the callback promise will just get dropped")?
         .build()?;
 
+    let hold_next_add = lib
+        .define_method("hold_next_add", thread_class.clone())?
+        .doc("Next time {class:thread_class.add()} is called, keep its callback pending until this instance is destroyed")?
+        .build()?;
+
     let add_handler = lib.define_future_interface(
         "add_handler",
         "receives a single value from an add operation",
@@ -115,6 +120,7 @@ pub fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
         .method(execute)?
         .method(queue_error)?
         .method(drop_next_add)?
+        .method(hold_next_add)?
         .async_method(add_async)?
         .doc("A class that manipulations integers on a Rust thread")?
         .build()?;

@@ -267,6 +267,10 @@ const C_KEYWORDS: &[&str] = &[
 /// defines `stderr` as `(__acrt_iob_func(2))`, so they can't be used as identifiers in C or C++
 const C_LIBRARY_MACROS: &[&str] = &["stdin", "stdout", "stderr", "errno"];
 
+/// `java.lang` types that generated Java names without qualifying them, which a schema type of the
+/// same name in the library's package would shadow
+const JAVA_LANG_TYPES: &[&str] = &["runnable", "throwable"];
+
 const CPP_KEYWORDS: &[&str] = &[
     "alignas",
     "alignof",
@@ -539,6 +543,10 @@ impl KeywordMap {
             map.insert(x, (x, "Java"));
         }
 
+        for x in JAVA_LANG_TYPES {
+            map.insert(x, (x, "Java"));
+        }
+
         for x in CSHARP_KEYWORDS {
             map.insert(x, (x, "C#"));
         }
@@ -583,6 +591,10 @@ mod tests {
         assert_eq!(
             Name::create("stderr").err().unwrap().error,
             NameError::reserved_identifier("stderr", "C")
+        );
+        assert_eq!(
+            Name::create("runnable").err().unwrap().error,
+            NameError::reserved_identifier("runnable", "Java")
         );
     }
 

@@ -108,10 +108,7 @@ where
 
 impl ConvertibleToJni for ClassDeclarationHandle {
     fn convert(&self, expr: &str) -> String {
-        format!(
-            "{}::new(_env, {expr} as jni::sys::jlong)?",
-            self.sig_type().rust()
-        )
+        format!("{}::adopt(_env, {expr})?", self.sig_type().rust())
     }
 }
 

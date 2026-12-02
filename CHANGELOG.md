@@ -10,6 +10,9 @@
 * :wrench: The JNI generator can convert an iterator of `bool`. See [#139](https://github.com/stepfunc/oo_bindgen/issues/139).
 * :shield: C# classes hold their native pointer in a `SafeHandle`, which P/Invoke keeps alive for the length of each call, and generated code keeps class arguments alive until a borrowed result is copied. The garbage collector could previously free an instance while native code was still using it.
 * :bell: Remove `custom_destroy` and `disposable_destroy`. C# and Java classes no longer have a public method that frees them: the garbage collector frees every class with a destructor. A library that needs an explicit stop defines an ordinary method for it.
+* :bell: A pending asynchronous request no longer keeps the Java instance it was made on reachable, so the garbage collector can destroy an instance the application dropped while its request is still pending, and the request then fails. Keep a reference to an instance until its requests complete.
+* :bell: Names can't be `runnable` or `throwable`, which would shadow the `java.lang` types that generated Java uses.
+* :shield: Java classes register their cleanup with a `java.lang.ref.Cleaner`, one per library, instead of overriding `finalize()`, which Java deprecates for removal. The cleanup holds only the native pointer, so it never keeps an instance reachable, and the public `finalize()` method is gone. An instance that native code hands to Java, as a return value or a callback argument, is destroyed exactly once if Java can't wrap it, including when converting an earlier callback argument fails.
 
 ### 0.8.8 ###
 * :star: Modernize lints and CI workflows. See [#129](https://github.com/stepfunc/oo_bindgen/pull/129).

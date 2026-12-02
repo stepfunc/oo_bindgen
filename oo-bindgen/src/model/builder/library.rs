@@ -410,6 +410,10 @@ impl LibraryBuilder {
     /// callback argument) transfers ownership: the binding destroys it once. A pointer native code
     /// only lends, for example for the length of a callback, must be to a class without a
     /// destructor.
+    ///
+    /// If a binding can't take an instance handed to a callback, it destroys the instance before
+    /// the call to the callback returns, so the destructor must not block on anything that native
+    /// code holds while it calls the callback.
     pub fn define_destructor<D: Into<Doc<Unvalidated>>>(
         &mut self,
         class: ClassDeclarationHandle,

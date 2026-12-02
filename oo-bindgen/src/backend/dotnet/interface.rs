@@ -176,7 +176,6 @@ pub(crate) fn generate(
     f: &mut dyn Printer,
     interface: &InterfaceType<Validated>,
     lib: &Library,
-    framework: TargetFramework,
 ) -> FormattingResult<()> {
     let interface_name = format!("I{}", interface.name().camel_case());
 
@@ -248,28 +247,15 @@ pub(crate) fn generate(
                         .join(", "),
                 )?;
                 match &func.default_implementation {
-                    None => {
-                        f.write(");")
-                    }
-                    Some(di) => {
-                        if framework.supports_default_interface_methods() {
-                            match di.try_get_constant_return_value() {
-                                None => {
-                                    f.write(") {}")
-                                }
-                                Some(value) => {
-                                    f.write(") {")?;
-                                    indented(f, |f| {
-                                        f.writeln(&format!("return {value};"))
-                                    })?;
-                                    f.writeln("}")
-                                }
-                            }
-                        } else {
-                            tracing::warn!("Method {}::{} has a default implementation defined, but it cannot be supported in C# 7.3", interface.name().camel_case(), func.name.camel_case());
-                            f.write(");")
+                    None => f.write(");"),
+                    Some(di) => match di.try_get_constant_return_value() {
+                        None => f.write(") {}"),
+                        Some(value) => {
+                            f.write(") {")?;
+                            indented(f, |f| f.writeln(&format!("return {value};")))?;
+                            f.writeln("}")
                         }
-                    }
+                    },
                 }
             })
         })?;

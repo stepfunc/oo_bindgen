@@ -15,7 +15,6 @@ impl Args {
     }
 }
 
-use crate::backend::dotnet::TargetFramework;
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -73,9 +72,6 @@ pub(crate) struct Args {
     /// Target triple to use to lookup the platform for generation, otherwise assume the HOST platform.
     #[arg(long = "target", short = 'r')]
     pub(crate) target_triple: Option<String>,
-    /// Target .NET framework, which indirectly determines the C# language version
-    #[arg(value_enum, short = 't', long = "target-dotnet-framework", default_value_t = TargetFramework::NetStandard2_0)]
-    pub(crate) target_framework: TargetFramework,
     /// generate doxygen documentation
     #[arg(long = "doxygen", default_value_t = false)]
     pub(crate) generate_doxygen: bool,

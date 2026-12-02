@@ -1,4 +1,3 @@
-use crate::backend::dotnet::TargetFramework;
 use crate::backend::{logged, PlatformLocations};
 
 use crate::cli::{BindingBuilder, BindingBuilderSettings};
@@ -8,7 +7,6 @@ use std::process::Command;
 
 pub(crate) struct DotnetBindingBuilder {
     settings: BindingBuilderSettings,
-    target_framework: TargetFramework,
     platforms: PlatformLocations,
     extra_files: Vec<PathBuf>,
 }
@@ -16,13 +14,11 @@ pub(crate) struct DotnetBindingBuilder {
 impl DotnetBindingBuilder {
     pub(crate) fn new(
         settings: BindingBuilderSettings,
-        target_framework: TargetFramework,
         platforms: PlatformLocations,
         extra_files: &[PathBuf],
     ) -> Self {
         Self {
             settings,
-            target_framework,
             platforms,
             extra_files: extra_files.to_vec(),
         }
@@ -58,7 +54,6 @@ impl BindingBuilder for DotnetBindingBuilder {
             extra_files: self.extra_files.clone(),
             platforms: self.platforms.clone(),
             generate_doxygen,
-            target_framework: self.target_framework,
         };
 
         crate::backend::dotnet::generate_dotnet_bindings(&self.settings.library, &config).unwrap();

@@ -1,9 +1,7 @@
-use crate::backend::PlatformLocations;
+use crate::backend::{logged, PlatformLocations};
 
 use std::path::PathBuf;
 use std::process::Command;
-
-use anyhow::Context;
 
 use crate::cli::{run_command, BindingBuilder, BindingBuilderSettings};
 
@@ -56,11 +54,9 @@ impl BindingBuilder for CBindingBuilder {
         // Clear/create build directory
         let build_dir = self.build_dir();
         if build_dir.exists() {
-            std::fs::remove_dir_all(&build_dir)
-                .with_context(|| format!("failed to remove {}", build_dir.display()))?;
+            logged::remove_dir_all(&build_dir)?;
         }
-        std::fs::create_dir_all(&build_dir)
-            .with_context(|| format!("failed to create {}", build_dir.display()))?;
+        logged::create_dir_all(&build_dir)?;
 
         // CMake configure
         run_command(Command::new("cmake").current_dir(&build_dir).arg(".."))?;

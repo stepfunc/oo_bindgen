@@ -7,14 +7,14 @@ use anyhow::{ensure, Context};
 
 use crate::backend::FormattingResult;
 
-/// run doxygen in `cwd` with the configuration read from stdin
-pub(crate) fn run_doxygen(cwd: &Path, config_lines: &[&str]) -> FormattingResult<()> {
+/// run doxygen in `cwd` with the configuration read from stdin to generate `what`
+pub(crate) fn run_doxygen(cwd: &Path, what: &str, config_lines: &[&str]) -> FormattingResult<()> {
     let mut command = Command::new("doxygen")
         .current_dir(cwd)
         .arg("-")
         .stdin(Stdio::piped())
         .spawn()
-        .context("failed to start doxygen")?;
+        .with_context(|| format!("failed to start doxygen to generate the {what}"))?;
 
     {
         let stdin = command.stdin.as_mut().context("doxygen has no stdin")?;
@@ -24,7 +24,11 @@ pub(crate) fn run_doxygen(cwd: &Path, config_lines: &[&str]) -> FormattingResult
     }
 
     let status = command.wait()?;
-    ensure!(status.success(), "doxygen failed with {status}");
+    ensure!(
+        status.success(),
+        "doxygen failed with {status} generating the {what} in {}",
+        cwd.display()
+    );
     Ok(())
 }
 

@@ -76,3 +76,5 @@ set_target_properties(foo_c_tests foo_cpp_tests foo_cpp PROPERTIES NO_SYSTEM_FRO
 enable_testing()
 add_test(NAME foo_c_tests COMMAND foo_c_tests)
 add_test(NAME foo_cpp_tests COMMAND foo_cpp_tests)
+add_test(NAME foo_cpp_version_mismatch COMMAND foo_cpp_tests version-mismatch)
+set_tests_properties(foo_cpp_version_mismatch PROPERTIES ENVIRONMENT "FOO_FFI_REPORTED_VERSION=0.0.0")

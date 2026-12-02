@@ -42,8 +42,13 @@ mod universal;
 #[allow(clippy::needless_lifetimes)]
 pub mod ffi;
 
-static VERSION: &str = concat!("1.2.3", "\0");
-
+/// the version this library reports, which a test sets with `FOO_FFI_REPORTED_VERSION` to load a
+/// library that doesn't match its bindings
 fn version() -> &'static std::ffi::CStr {
-    unsafe { std::ffi::CStr::from_bytes_with_nul_unchecked(VERSION.as_bytes()) }
+    static VERSION: std::sync::OnceLock<std::ffi::CString> = std::sync::OnceLock::new();
+    VERSION.get_or_init(|| {
+        let version =
+            std::env::var("FOO_FFI_REPORTED_VERSION").unwrap_or_else(|_| "1.2.3".to_string());
+        std::ffi::CString::new(version).expect("a version has no NUL")
+    })
 }

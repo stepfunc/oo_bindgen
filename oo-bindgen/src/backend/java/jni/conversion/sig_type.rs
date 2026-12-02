@@ -35,7 +35,7 @@ impl SigType {
         match self {
             Self::Primitive(x) => format!("jni::sys::{x}"),
             Self::Builtin(x) => format!("jni::objects::{x}"),
-            _ => self.rust(),
+            Self::Java { .. } | Self::Library { .. } => self.rust(),
         }
     }
 

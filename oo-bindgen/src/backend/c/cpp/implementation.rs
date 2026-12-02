@@ -821,7 +821,13 @@ fn write_conversions(
             write_iterator_construct_helper(f, x)?;
             write_iterator_to_native_helper(f, x)
         }
-        _ => Ok(()),
+        Statement::Constants(_)
+        | Statement::StructDeclaration(_)
+        | Statement::ErrorType(_)
+        | Statement::ClassDeclaration(_)
+        | Statement::StaticClassDefinition(_)
+        | Statement::CollectionDeclaration(_)
+        | Statement::FunctionDefinition(_) => Ok(()),
     }
 }
 

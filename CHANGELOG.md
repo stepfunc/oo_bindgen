@@ -21,6 +21,8 @@
 * :beetle: The generated C header passes the `out` parameter of a function that can fail and returns a value even when the function takes no other arguments. The prototype left it out, so it didn't match the library.
 * :wrench: The generated C and C++ headers compile without warnings with gcc and clang under `-Wall -Wextra -Wpedantic`, from C99 and C++14 up: a function without parameters is declared `(void)`, each struct typedef appears once, header helpers are `static inline`, and default callback bodies use their parameters.
 * :bell: A struct needs at least one field. C doesn't allow an empty struct, and C++ and Rust disagree on its size.
+* :beetle: A malformed documentation reference, such as `{nope}` or an unclosed brace, fails the library's build with an error naming the symbol instead of panicking. An unsupported OS in the Java bindings and an unknown `--target` triple are errors too.
+* :beetle: The bindings CLI rejects an unknown `--target` triple as a usage error, including when packaging, instead of panicking.
 
 ### 0.8.9 ###
 * :beetle: The generated CMake package no longer sets `CMAKE_CXX_STANDARD` to 11 in the project that finds it, which lowered the C++ standard of the project's own targets. It still requires C++14 for targets that link the library.

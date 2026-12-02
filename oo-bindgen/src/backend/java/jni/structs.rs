@@ -7,7 +7,7 @@ use crate::model::*;
 pub(crate) fn generate(
     f: &mut dyn Printer,
     lib: &Library,
-    config: &JniBindgenConfig,
+    config: &JniBindgenConfig<'_>,
     package: &str,
     bindings: &mut Bindings,
 ) -> FormattingResult<()> {
@@ -61,7 +61,7 @@ where
 fn write_conversion_to_rust<T>(
     f: &mut dyn Printer,
     structure: &Handle<Struct<T, Validated>>,
-    config: &JniBindgenConfig,
+    config: &JniBindgenConfig<'_>,
 ) -> FormattingResult<()>
 where
     T: StructFieldType + ConvertibleToRust + GuardType,
@@ -148,7 +148,7 @@ where
 fn write_conversion_to_jni<T>(
     f: &mut dyn Printer,
     structure: &Handle<Struct<T, Validated>>,
-    config: &JniBindgenConfig,
+    config: &JniBindgenConfig<'_>,
 ) -> FormattingResult<()>
 where
     T: StructFieldType + MaybeConvertibleToJni + JniSigType,

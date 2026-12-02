@@ -89,15 +89,9 @@ where
     }
 
     pub fn end_fields(self) -> BindResult<StructMethodBuilder<'a, F>> {
-        let doc = match self.doc {
-            Some(doc) => doc,
-            None => {
-                return Err(BindingErrorVariant::DocNotDefined {
-                    symbol_name: self.declaration.name().clone(),
-                }
-                .into())
-            }
-        };
+        let doc = self.doc.ok_or_else(|| BindingErrorVariant::DocNotDefined {
+            symbol_name: self.declaration.name().clone(),
+        })?;
 
         if self.fields.is_empty() {
             return Err(BindingErrorVariant::StructHasNoFields {

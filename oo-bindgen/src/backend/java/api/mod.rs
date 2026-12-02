@@ -236,7 +236,8 @@ fn generate_pom(lib: &Library, config: &JavaBindgenConfig) -> FormattingResult<(
 
         Ok(())
     })?;
-    f.writeln("</project>")
+    f.writeln("</project>")?;
+    f.finish()
 }
 
 fn write_null_checks(
@@ -271,7 +272,7 @@ fn emit_binding_library_loader(lib: &Library, config: &JavaBindgenConfig) -> For
     for line in file.lines() {
         f.writeln(line)?;
     }
-    Ok(())
+    f.finish()
 }
 
 fn generate_native_func_class(lib: &Library, config: &JavaBindgenConfig) -> FormattingResult<()> {
@@ -399,7 +400,8 @@ fn generate_native_func_class(lib: &Library, config: &JavaBindgenConfig) -> Form
         })?;
 
         Ok(())
-    })
+    })?;
+    f.finish()
 }
 
 /// Java type returned by a native function: a constructor returns the address of the instance
@@ -430,6 +432,7 @@ fn generate_constants(lib: &Library, config: &JavaBindgenConfig) -> FormattingRe
     for set in lib.constants() {
         let mut f = create_file(&set.name.camel_case(), config, lib)?;
         constant::generate(&mut f, set)?;
+        f.finish()?;
     }
 
     Ok(())
@@ -439,6 +442,7 @@ fn generate_exceptions(lib: &Library, config: &JavaBindgenConfig) -> FormattingR
     for error in lib.error_types() {
         let mut f = create_file(&error.exception_name.camel_case(), config, lib)?;
         exception::generate(&mut f, error)?;
+        f.finish()?;
     }
 
     Ok(())
@@ -453,6 +457,7 @@ fn generate_structs(lib: &Library, config: &JavaBindgenConfig) -> FormattingResu
             StructType::CallbackArg(x) => structure::generate(&mut f, x, false)?,
             StructType::Universal(x) => structure::generate(&mut f, x, true)?,
         }
+        f.finish()?;
     }
 
     Ok(())
@@ -462,6 +467,7 @@ fn generate_enums(lib: &Library, config: &JavaBindgenConfig) -> FormattingResult
     for native_enum in lib.enums() {
         let mut f = create_file(&native_enum.name.camel_case(), config, lib)?;
         enumeration::generate(&mut f, native_enum)?;
+        f.finish()?;
     }
 
     Ok(())
@@ -471,11 +477,13 @@ fn generate_classes(lib: &Library, config: &JavaBindgenConfig) -> FormattingResu
     for class in lib.classes() {
         let mut f = create_file(&class.name().camel_case(), config, lib)?;
         class::generate(&mut f, class)?;
+        f.finish()?;
     }
 
     for class in lib.static_classes() {
         let mut f = create_file(&class.name.camel_case(), config, lib)?;
         class::generate_static(&mut f, class)?;
+        f.finish()?;
     }
 
     Ok(())
@@ -485,6 +493,7 @@ fn generate_interfaces(lib: &Library, config: &JavaBindgenConfig) -> FormattingR
     for interface in lib.untyped_interfaces() {
         let mut f = create_file(&interface.name.camel_case(), config, lib)?;
         interface::generate(&mut f, interface)?;
+        f.finish()?;
     }
 
     Ok(())

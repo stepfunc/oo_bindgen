@@ -109,7 +109,8 @@ pub(crate) fn generate_c_header(lib: &Library, path: &Path) -> FormattingResult<
         }
 
         Ok(())
-    })
+    })?;
+    f.finish()
 }
 
 fn write_constants_definition(

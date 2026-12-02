@@ -286,5 +286,5 @@ fn generate_cmake_config(
     })?;
     f.writeln("endif()")?;
 
-    Ok(())
+    f.finish()
 }

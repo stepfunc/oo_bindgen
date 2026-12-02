@@ -64,7 +64,7 @@ pub(crate) fn generate_header(lib: &Library, path: &Path) -> FormattingResult<()
         print_header_namespace_contents(lib, f)
     })?;
 
-    Ok(())
+    f.finish()
 }
 
 fn print_header_namespace_contents(lib: &Library, f: &mut dyn Printer) -> FormattingResult<()> {

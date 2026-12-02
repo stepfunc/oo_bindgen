@@ -61,7 +61,7 @@ pub(crate) fn generate_cpp_file(lib: &Library, path: &Path) -> FormattingResult<
         write_api_implementation(lib, f)
     })?;
 
-    Ok(())
+    f.finish()
 }
 
 fn write_collection_class_definitions(lib: &Library, f: &mut dyn Printer) -> FormattingResult<()> {

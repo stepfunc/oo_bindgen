@@ -71,7 +71,7 @@ impl<'a> RustCodegen<'a> {
             f.newline()?;
         }
 
-        Ok(())
+        f.finish()
     }
 
     fn write_struct_definition<T>(

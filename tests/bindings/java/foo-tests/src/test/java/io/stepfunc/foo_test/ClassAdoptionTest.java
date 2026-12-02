@@ -20,7 +20,7 @@ public class ClassAdoptionTest {
     @Test
     public void factoryResultIsDestroyedOnceUnreachable() throws InterruptedException {
         DestructionFlag flag = new DestructionFlag();
-        createAndDrop(flag);
+        useFactoryResult(flag);
         collectUntilSet(flag);
         assertThat(flag.isSet()).isTrue();
     }
@@ -29,12 +29,7 @@ public class ClassAdoptionTest {
     @Test
     public void callbackArgumentIsDestroyedOnceUnreachable() throws InterruptedException {
         DestructionFlag flag = new DestructionFlag();
-        List<UInteger> values = new ArrayList<>();
-        HandOverHelper.handOverInstance(uint(42), flag, true, (label, instance) -> {
-            assertThat(label).isEqualTo(InstanceLabel.FIRST);
-            values.add(instance.getValue());
-        });
-        assertThat(values).containsExactly(uint(42));
+        keepCallbackArgument(flag);
         collectUntilSet(flag);
         assertThat(flag.isSet()).isTrue();
     }
@@ -50,8 +45,23 @@ public class ClassAdoptionTest {
         assertThat(flag.isSet()).isTrue();
     }
 
-    private static void createAndDrop(DestructionFlag flag) {
-        assertThat(TestClass.createObserved(uint(7), flag).getValue()).isEqualTo(uint(7));
+    // catches a result destroyed while its wrapper is still reachable
+    private static void useFactoryResult(DestructionFlag flag) {
+        TestClass instance = TestClass.createObserved(uint(7), flag);
+        assertThat(flag.isSet()).isFalse();
+        assertThat(instance.getValue()).isEqualTo(uint(7));
+    }
+
+    // catches an instance only lent to the callback, or destroyed while its wrapper is reachable
+    private static void keepCallbackArgument(DestructionFlag flag) {
+        List<TestClass> received = new ArrayList<>();
+        HandOverHelper.handOverInstance(uint(42), flag, true, (label, instance) -> {
+            assertThat(label).isEqualTo(InstanceLabel.FIRST);
+            received.add(instance);
+        });
+        assertThat(received).hasSize(1);
+        assertThat(flag.isSet()).isFalse();
+        assertThat(received.get(0).getValue()).isEqualTo(uint(42));
     }
 
     // System.gc() is only a request, so ask until cleanup runs or the deadline passes

@@ -64,12 +64,14 @@ pub unsafe fn hand_over_instance(
     valid_label: bool,
     receiver: crate::ffi::InstanceReceiver,
 ) {
+    let Some(on_instance) = receiver.on_instance else {
+        return;
+    };
     let instance = create_observed(value, flag);
     if valid_label {
         receiver.on_instance(crate::ffi::InstanceLabel::First, instance);
     } else {
         // through the pointer, so that a label that isn't a value of the enum reaches the binding
-        let on_instance = receiver.on_instance.expect("no on_instance callback");
         on_instance(-1, instance, receiver.ctx);
     }
 }

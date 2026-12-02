@@ -194,8 +194,15 @@ impl<T> Owned<T> {
     }
 
     /// Construct the wrapper from the instance's address, which then owns the instance
-    pub(crate) fn adopt<R>(self, wrap: impl FnOnce(jni::sys::jlong) -> Result<R>) -> Result<R> {
+    pub(crate) fn adopt<R: Reference>(
+        self,
+        wrap: impl FnOnce(jni::sys::jlong) -> Result<R>,
+    ) -> Result<R> {
         let wrapper = wrap(self.instance as jni::sys::jlong)?;
+        // JNI allows constructing an object to return null without throwing
+        if wrapper.is_null() {
+            return Err(Error::NullPtr("wrapper of an instance handed over by native code"));
+        }
         std::mem::forget(self);
         Ok(wrapper)
     }

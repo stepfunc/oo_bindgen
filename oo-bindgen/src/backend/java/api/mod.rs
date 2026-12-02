@@ -314,11 +314,6 @@ fn generate_native_func_class(lib: &Library, config: &JavaBindgenConfig) -> Form
 
         f.newline()?;
 
-        // one daemon thread for the library destroys every instance that becomes unreachable
-        f.writeln("static final java.lang.ref.Cleaner CLEANER = java.lang.ref.Cleaner.create();")?;
-
-        f.newline()?;
-
         // Load the library
         f.writeln("static")?;
         blocked(f, |f| {
@@ -343,6 +338,12 @@ fn generate_native_func_class(lib: &Library, config: &JavaBindgenConfig) -> Form
                 Ok(())
             })
         })?;
+
+        f.newline()?;
+
+        // one daemon thread for the library destroys every instance that becomes unreachable,
+        // started after the library loads so that a failed load starts none
+        f.writeln("static final java.lang.ref.Cleaner CLEANER = java.lang.ref.Cleaner.create();")?;
 
         f.newline()?;
 

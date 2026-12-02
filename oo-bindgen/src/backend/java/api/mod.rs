@@ -1,5 +1,6 @@
 use crate::backend::*;
 use crate::model::*;
+use anyhow::anyhow;
 use std::path::PathBuf;
 
 use crate::backend::java::api::nullable::{IsStruct, Nullable};
@@ -81,10 +82,10 @@ pub(crate) fn generate_java_bindings(
         &lib.info.license_path,
         config
             .java_resource_dir()
-            .join(lib.info.license_path.file_name().unwrap()),
+            .join(file_name(&lib.info.license_path)?),
     )?;
     for path in &config.extra_files {
-        let dest = config.java_resource_dir().join(path.file_name().unwrap());
+        let dest = config.java_resource_dir().join(file_name(path)?);
         logged::copy(path, dest)?;
     }
 
@@ -287,7 +288,7 @@ fn generate_native_func_class(lib: &Library, config: &JavaBindgenConfig) -> Form
             OS::Windows => Ok((lib_name.to_string(), "dll")),
             OS::Linux => Ok((format!("lib{lib_name}"), "so")),
             OS::MacOS => Ok((format!("lib{lib_name}"), "dylib")),
-            os => Err(format!("the Java bindings don't support {os}").into()),
+            os => Err(anyhow!("the Java bindings don't support {os}")),
         }
     }
 

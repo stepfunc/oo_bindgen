@@ -1,3 +1,4 @@
+use anyhow::anyhow;
 use std::path::Path;
 
 use crate::backend::*;
@@ -1318,7 +1319,7 @@ fn write_callback_catch(
     f.writeln("}")?;
     if let Some(t) = cb.return_type.get_value() {
         let value = callback_fallback_c(&cb.fallback, &t.to_c_type())
-            .ok_or_else(|| format!("callback {name} returns a value but has no fallback"))?;
+            .ok_or_else(|| anyhow!("callback {name} returns a value but has no fallback"))?;
         f.writeln(&format!("return {value};"))?;
     }
     Ok(())

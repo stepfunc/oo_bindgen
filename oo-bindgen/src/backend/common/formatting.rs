@@ -2,7 +2,7 @@ use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::Path;
 
-pub(crate) type FormattingResult<T> = Result<T, Box<dyn std::error::Error>>;
+pub(crate) type FormattingResult<T> = anyhow::Result<T>;
 
 pub(crate) trait Printer {
     fn write(&mut self, s: &str) -> FormattingResult<()>;

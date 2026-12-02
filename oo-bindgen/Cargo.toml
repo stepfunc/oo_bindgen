@@ -30,6 +30,7 @@ manual_let_else = "deny"
 needless_continue = "deny"
 
 [dependencies]
+anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 dunce = "1.0.1"
 thiserror = "2.0" # jni crate requires this patch version or better for some reason

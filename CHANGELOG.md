@@ -23,6 +23,7 @@
 * :bell: A struct needs at least one field. C doesn't allow an empty struct, and C++ and Rust disagree on its size.
 * :beetle: A malformed documentation reference, such as `{nope}` or an unclosed brace, fails the library's build with an error naming the symbol instead of panicking. An unsupported OS in the Java bindings and an unknown `--target` triple are errors too.
 * :beetle: The bindings CLI rejects an unknown `--target` triple as a usage error, including when packaging, instead of panicking.
+* :bell: `cli::run` returns `anyhow::Result<()>`. A bindings binary's `main` must return or check it: one that drops it exits successfully when generation fails. A step that fails, such as a build tool or Doxygen exiting with an error, or a backend that can't generate for a target, is reported with the step and its cause instead of panicking or being ignored.
 
 ### 0.8.9 ###
 * :beetle: The generated CMake package no longer sets `CMAKE_CXX_STANDARD` to 11 in the project that finds it, which lowered the C++ standard of the project's own targets. It still requires C++14 for targets that link the library.

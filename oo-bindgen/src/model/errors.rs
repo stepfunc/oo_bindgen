@@ -162,6 +162,15 @@ pub(crate) enum BindingErrorVariant {
         struct_name: Name,
     },
     #[error(
+        "Function '{}' can't return struct '{}' by reference: only an iterator's next function can",
+        function_name,
+        struct_name
+    )]
+    FunctionReturnsStructReference {
+        function_name: Name,
+        struct_name: Name,
+    },
+    #[error(
         "Symbol '{}' is reserved and cannot be used as a callback argument name",
         name
     )]

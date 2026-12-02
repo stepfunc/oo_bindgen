@@ -64,20 +64,6 @@ impl ConvertToDotNet for StringType {
     }
 }
 
-impl<D> ConvertToDotNet for Handle<Interface<D>>
-where
-    D: DocReference,
-{
-    fn convert_to_dotnet(&self, from: &str) -> Option<String> {
-        Some(format!(
-            "I{}NativeAdapter.FromNative({}.{})",
-            self.name.camel_case(),
-            from,
-            self.settings.interface.context_variable_name.mixed_case()
-        ))
-    }
-}
-
 impl ConvertToDotNet for ClassDeclarationHandle {
     fn convert_to_dotnet(&self, from: &str) -> Option<String> {
         Some(format!("{}.FromNative({})", self.name.camel_case(), from))

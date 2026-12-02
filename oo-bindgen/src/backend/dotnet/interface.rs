@@ -438,7 +438,7 @@ pub(crate) fn generate(
                         f.writeln(&format!(
                             "var _handle = GCHandle.FromIntPtr({ctx_variable_name});"
                         ))?;
-                        f.writeln(&format!("var _impl = ({interface_name})_handle.Target;"))?;
+                        f.writeln(&format!("var _impl = ({interface_name})_handle.Target!;"))?;
                         call_dotnet_function(f, cb, "return ")
                     })?;
                     f.writeln("catch (global::System.Exception _ex)")?;
@@ -466,21 +466,7 @@ pub(crate) fn generate(
 
             f.newline()?;
 
-            f.newline()?;
-
-            // Write the conversion routine
-            f.writeln(&format!(
-                "internal static {interface_name} FromNative(IntPtr self)"
-            ))?;
-            blocked(f, |f| {
-                f.writeln("if (self != IntPtr.Zero)")?;
-                blocked(f, |f| {
-                    f.writeln("var handle = GCHandle.FromIntPtr(self);")?;
-                    f.writeln(&format!("return handle.Target as {interface_name};"))
-                })?;
-                f.writeln("else")?;
-                blocked(f, |f| f.writeln("return null;"))
-            })
+            Ok(())
         })
     })
 }

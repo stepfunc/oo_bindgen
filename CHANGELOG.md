@@ -19,6 +19,9 @@
 * :bell: Names can't be `runnable` or `throwable`, which would shadow the `java.lang` types that generated Java uses.
 * :shield: Java classes register their cleanup with a `java.lang.ref.Cleaner`, one per library, instead of overriding `finalize()`, which Java deprecates for removal. The cleanup holds only the native pointer, so it never keeps an instance reachable, and the public `finalize()` method is gone. An instance that native code hands to Java, as a return value or a callback argument, is destroyed exactly once if Java can't wrap it, including when converting an earlier callback argument fails.
 
+### 0.8.9 ###
+* :beetle: The generated CMake package no longer sets `CMAKE_CXX_STANDARD` to 11 in the project that finds it, which lowered the C++ standard of the project's own targets. It still requires C++14 for targets that link the library.
+
 ### 0.8.8 ###
 * :star: Modernize lints and CI workflows. See [#129](https://github.com/stepfunc/oo_bindgen/pull/129).
 * :star: Add RID for aarch64-pc-windows-msvc in .NET backend

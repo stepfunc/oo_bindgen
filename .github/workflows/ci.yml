@@ -45,6 +45,22 @@ jobs:
         run: cargo fmt --all --check
       - name: Clippy
         run: cargo clippy -- -D warnings
+  # Run the C and C++ binding tests with AddressSanitizer and UndefinedBehaviorSanitizer
+  sanitizers:
+    runs-on: ubuntu-latest
+    env:
+      SANITIZE: -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=all
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Build FFI shared library
+        run: cargo build --release -p foo-ffi
+      - name: C bindings tests
+        env:
+          CTEST_OUTPUT_ON_FAILURE: 1
+        run: CFLAGS="$SANITIZE" CXXFLAGS="$SANITIZE" LDFLAGS="-fsanitize=address,undefined" cargo run --bin foo-bindings -- --c -a ./target/release
   # Build documentation
   documentation:
     env:

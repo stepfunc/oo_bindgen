@@ -1,6 +1,8 @@
 use std::fs::File;
 use std::io::{BufWriter, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+use anyhow::Context;
 
 pub(crate) type FormattingResult<T> = anyhow::Result<T>;
 
@@ -15,17 +17,20 @@ pub(crate) trait Printer {
 }
 
 pub(crate) struct FilePrinter {
+    path: PathBuf,
     writer: BufWriter<File>,
     first_newline: bool,
 }
 
 impl FilePrinter {
     pub(crate) fn new<T: AsRef<Path>>(filepath: T) -> FormattingResult<Self> {
-        tracing::info!("Create file: {}", filepath.as_ref().display());
-        let file = File::create(filepath)?;
-        let writer = BufWriter::new(file);
+        let path = filepath.as_ref().to_path_buf();
+        tracing::info!("Create file: {}", path.display());
+        let file =
+            File::create(&path).with_context(|| format!("failed to create {}", path.display()))?;
         Ok(Self {
-            writer,
+            path,
+            writer: BufWriter::new(file),
             first_newline: false,
         })
     }
@@ -33,15 +38,17 @@ impl FilePrinter {
     /// end the file with a newline and flush it, which dropping the printer would do without
     /// reporting an error
     pub(crate) fn finish(mut self) -> FormattingResult<()> {
-        writeln!(self.writer)?;
-        self.writer.flush()?;
-        Ok(())
+        writeln!(self.writer)
+            .and_then(|()| self.writer.flush())
+            .with_context(|| format!("failed to write {}", self.path.display()))
     }
 }
 
 impl Printer for FilePrinter {
     fn write(&mut self, s: &str) -> FormattingResult<()> {
-        Ok(self.writer.write_all(s.as_bytes())?)
+        self.writer
+            .write_all(s.as_bytes())
+            .with_context(|| format!("failed to write {}", self.path.display()))
     }
 
     fn newline(&mut self) -> FormattingResult<()> {
@@ -49,7 +56,8 @@ impl Printer for FilePrinter {
             self.first_newline = true;
             Ok(())
         } else {
-            Ok(writeln!(self.writer)?)
+            writeln!(self.writer)
+                .with_context(|| format!("failed to write {}", self.path.display()))
         }
     }
 }

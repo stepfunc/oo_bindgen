@@ -1,5 +1,4 @@
 use anyhow::Context;
-use std::fs;
 use std::path::PathBuf;
 
 use crate::backend::*;
@@ -78,20 +77,21 @@ pub(crate) fn generate_c_package(lib: &Library, config: &CBindgenConfig) -> Form
 fn generate_doxygen(lib: &Library, config: &CBindgenConfig) -> FormattingResult<()> {
     // Copy doxygen awesome in target directory
     let doxygen_awesome = include_str!("../../../static/doxygen-awesome.css");
-    fs::write(
+    logged::write(
         config.output_dir.join("doxygen-awesome.css"),
         doxygen_awesome,
     )?;
 
     // Write the logo file
-    fs::write(config.output_dir.join("logo.png"), lib.info.logo_png)?;
+    logged::write(config.output_dir.join("logo.png"), lib.info.logo_png)?;
 
     let include_path = "include";
 
     // Build C documentation
-    fs::create_dir_all(config.output_dir.join("doc").join("c"))?;
+    logged::create_dir_all(config.output_dir.join("doc").join("c"))?;
     run_doxygen(
         &config.output_dir,
+        "C documentation",
         &[
             &format!("PROJECT_NAME = {} (C API)", lib.settings.name),
             &format!("PROJECT_NUMBER = {}", lib.version),
@@ -116,9 +116,10 @@ fn generate_doxygen(lib: &Library, config: &CBindgenConfig) -> FormattingResult<
     )?;
 
     // Build C++ documentation
-    fs::create_dir_all(config.output_dir.join("doc").join("cpp"))?;
+    logged::create_dir_all(config.output_dir.join("doc").join("cpp"))?;
     run_doxygen(
         &config.output_dir,
+        "C++ documentation",
         &[
             &format!("PROJECT_NAME = {} (C++ API)", lib.settings.name),
             &format!("PROJECT_NUMBER = {}", lib.version),

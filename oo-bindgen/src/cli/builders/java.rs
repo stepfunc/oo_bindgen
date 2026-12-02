@@ -1,8 +1,6 @@
 use crate::backend::{logged, PlatformLocations};
 use crate::cli::{run_command, BindingBuilder, BindingBuilderSettings};
 
-use anyhow::Context;
-
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -68,11 +66,9 @@ impl BindingBuilder for JavaBindingBuilder {
         // Clear/create Java generated files
         let build_dir = self.java_build_dir();
         if build_dir.exists() {
-            logged::remove_dir_all(&build_dir)
-                .with_context(|| format!("failed to remove {}", build_dir.display()))?;
+            logged::remove_dir_all(&build_dir)?;
         }
-        logged::create_dir_all(&build_dir)
-            .with_context(|| format!("failed to create {}", build_dir.display()))?;
+        logged::create_dir_all(&build_dir)?;
 
         // Generate the Java code
         crate::backend::java::api::generate_java_bindings(&self.settings.library, &config)

@@ -1,5 +1,4 @@
 use anyhow::anyhow;
-use std::fs;
 use std::path::PathBuf;
 
 use crate::backend::*;
@@ -458,16 +457,17 @@ fn print_imports(f: &mut dyn Printer) -> FormattingResult<()> {
 fn generate_doxygen(lib: &Library, config: &DotnetBindgenConfig) -> FormattingResult<()> {
     // Copy doxygen awesome in target directory
     let doxygen_awesome = include_str!("../../../static/doxygen-awesome.css");
-    fs::write(
+    logged::write(
         config.output_dir.join("doxygen-awesome.css"),
         doxygen_awesome,
     )?;
 
     // Write the logo file
-    fs::write(config.output_dir.join("logo.png"), lib.info.logo_png)?;
+    logged::write(config.output_dir.join("logo.png"), lib.info.logo_png)?;
 
     run_doxygen(
         &config.output_dir,
+        ".NET documentation",
         &[
             &format!("PROJECT_NAME = {} (.NET API)", lib.settings.name),
             &format!("PROJECT_NUMBER = {}", lib.version),

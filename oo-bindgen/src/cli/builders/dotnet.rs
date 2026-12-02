@@ -1,7 +1,5 @@
 use crate::backend::{logged, PlatformLocations};
 
-use anyhow::Context;
-
 use crate::cli::{run_command, BindingBuilder, BindingBuilderSettings};
 
 use std::path::PathBuf;
@@ -46,11 +44,9 @@ impl BindingBuilder for DotnetBindingBuilder {
         // Clear/create generated files
         let build_dir = self.build_dir();
         if build_dir.exists() {
-            logged::remove_dir_all(&build_dir)
-                .with_context(|| format!("failed to remove {}", build_dir.display()))?;
+            logged::remove_dir_all(&build_dir)?;
         }
-        logged::create_dir_all(&build_dir)
-            .with_context(|| format!("failed to create {}", build_dir.display()))?;
+        logged::create_dir_all(&build_dir)?;
 
         let config = crate::backend::dotnet::DotnetBindgenConfig {
             output_dir: build_dir,

@@ -14,7 +14,9 @@ fn main() -> anyhow::Result<()> {
         ffi_path: Path::new("tests/foo-ffi").into(),
         java_group_id: "io.stepfunc",
         destination_path: Path::new("tests/bindings").into(),
-        library: Rc::new(foo_schema::build_lib().unwrap()),
+        library: Rc::new(
+            foo_schema::build_lib().map_err(|err| anyhow::anyhow!("invalid schema: {err}"))?,
+        ),
     };
 
     oo_bindgen::cli::run(builder_settings)

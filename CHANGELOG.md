@@ -26,6 +26,7 @@
 * :bell: `cli::run` returns `anyhow::Result<()>`. A bindings binary's `main` must return or check it: one that drops it exits successfully when generation fails. A step that fails, such as a build tool or Doxygen exiting with an error, or a backend that can't generate for a target, is reported with the step and its cause instead of panicking or being ignored.
 * :beetle: A failure to write or flush the end of a generated file, such as a full disk, fails generation instead of panicking or leaving a truncated file.
 * :star: The C++ bindings throw `std::runtime_error` when a call reaches a library whose version differs from the headers, as the C# and Java bindings do when they load it. Destructors and the version function don't check.
+* :wrench: Generator errors name what failed: the path of a file or directory that couldn't be created, written, copied or removed, and the documentation Doxygen was generating.
 
 ### 0.8.9 ###
 * :beetle: The generated CMake package no longer sets `CMAKE_CXX_STANDARD` to 11 in the project that finds it, which lowered the C++ standard of the project's own targets. It still requires C++14 for targets that link the library.

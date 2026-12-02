@@ -4,7 +4,11 @@ project(foo_c LANGUAGES C CXX)
 
 # Find foo_ffi
 set(CMAKE_PREFIX_PATH ${CMAKE_CURRENT_LIST_DIR}/generated/cmake)
+set(CMAKE_CXX_STANDARD 17)
 find_package(foo REQUIRED)
+if(NOT CMAKE_CXX_STANDARD EQUAL 17)
+    message(FATAL_ERROR "find_package(foo) changed CMAKE_CXX_STANDARD to ${CMAKE_CXX_STANDARD}")
+endif()
 
 set(c_test_files
         c_tests/main.c

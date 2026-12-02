@@ -1,5 +1,6 @@
 use crate::backend::FormattingResult;
 use crate::model::*;
+use anyhow::anyhow;
 
 /// Rust expression of the value a callback returns to native code when the Java call fails
 pub(crate) fn fallback_value(
@@ -93,23 +94,22 @@ fn default_value(value: &ValidatedDefaultValue, ffi_name: &str) -> FormattingRes
         ValidatedDefaultValue::Enum(handle, variant) => {
             match handle.variants.iter().find(|x| &x.name == variant) {
                 Some(x) => Ok(x.value.to_string()),
-                None => Err(format!("{variant} is not a variant of {}", handle.name).into()),
+                None => Err(anyhow!("{variant} is not a variant of {}", handle.name)),
             }
         }
         // the model rejects callbacks that return a struct with a string
         ValidatedDefaultValue::String(_) => {
-            Err("a callback's fallback can't contain a string".into())
+            Err(anyhow!("a callback's fallback can't contain a string"))
         }
         ValidatedDefaultValue::DefaultStruct(StructType::Universal(handle), _, name) => {
             match handle.initializers.iter().find(|x| &x.name == name) {
                 Some(initializer) => struct_value(handle, initializer, ffi_name),
-                None => Err(format!("{} has no initializer {name}", handle.name()).into()),
+                None => Err(anyhow!("{} has no initializer {name}", handle.name())),
             }
         }
-        ValidatedDefaultValue::DefaultStruct(x, _, _) => Err(format!(
+        ValidatedDefaultValue::DefaultStruct(x, _, _) => Err(anyhow!(
             "{} is not a universal struct, so it can't be the field of a callback's fallback",
             x.name()
-        )
-        .into()),
+        )),
     }
 }

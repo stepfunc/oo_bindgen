@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::rc::Rc;
 
-fn main() {
+fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_max_level(tracing::Level::INFO)
         .with_target(false)
@@ -17,5 +17,5 @@ fn main() {
         library: Rc::new(foo_schema::build_lib().unwrap()),
     };
 
-    oo_bindgen::cli::run(builder_settings);
+    oo_bindgen::cli::run(builder_settings)
 }

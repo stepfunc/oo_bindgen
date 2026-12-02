@@ -1,3 +1,4 @@
+use anyhow::anyhow;
 use std::fs;
 use std::io::Write;
 use std::path::Path;
@@ -162,7 +163,7 @@ fn generate_csproj(lib: &Library, config: &DotnetBindgenConfig) -> FormattingRes
     // Include each compiled FFI lib
     for p in config.platforms.iter() {
         let ps = dotnet_platform_string(&p.platform)
-            .ok_or_else(|| format!("No RID mapped for Rust target: {}", p.platform))?;
+            .ok_or_else(|| anyhow!("No RID mapped for Rust target: {}", p.platform))?;
         let filename = p.platform.bin_filename(config.ffi_name);
         let filepath = dunce::canonicalize(p.location.join(&filename))?;
         f.writeln(&format!("    <Content Include=\"{}\" Link=\"{}\" Pack=\"true\" PackagePath=\"runtimes/{}/native\" CopyToOutputDirectory=\"PreserveNewest\" />", filepath.to_string_lossy(), filename, ps))?;

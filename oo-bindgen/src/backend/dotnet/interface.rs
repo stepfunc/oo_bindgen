@@ -1,6 +1,7 @@
 use crate::backend::dotnet::helpers::*;
 use crate::backend::dotnet::literal::*;
 use crate::backend::dotnet::*;
+use anyhow::anyhow;
 
 trait ConstantReturnValue {
     fn get_constant_return_value(&self) -> String;
@@ -72,7 +73,7 @@ fn struct_native(
                 .iter()
                 .find(|x| x.name == field.name)
                 .ok_or_else(|| {
-                    format!(
+                    anyhow!(
                         "initializer {} of {} has no value for {}",
                         initializer.name,
                         handle.name(),
@@ -104,19 +105,18 @@ fn default_native(value: &ValidatedDefaultValue) -> FormattingResult<String> {
             variant.camel_case()
         )),
         ValidatedDefaultValue::String(_) => {
-            Err("a callback's fallback can't contain a string".into())
+            Err(anyhow!("a callback's fallback can't contain a string"))
         }
         ValidatedDefaultValue::DefaultStruct(StructType::Universal(handle), _, name) => {
             match handle.initializers.iter().find(|x| &x.name == name) {
                 Some(initializer) => struct_native(handle, initializer),
-                None => Err(format!("{} has no initializer {name}", handle.name()).into()),
+                None => Err(anyhow!("{} has no initializer {name}", handle.name())),
             }
         }
-        ValidatedDefaultValue::DefaultStruct(x, _, _) => Err(format!(
+        ValidatedDefaultValue::DefaultStruct(x, _, _) => Err(anyhow!(
             "{} is not a universal struct, so it can't be the field of a callback's fallback",
             x.name()
-        )
-        .into()),
+        )),
     }
 }
 
@@ -446,12 +446,11 @@ fn write_fallback_return(
     match fallback_native(&cb.fallback)? {
         // C# converts a constant like 255 implicitly to the return type, e.g. byte
         Some(value) => f.writeln(&format!("return {value};")),
-        None => Err(format!(
+        None => Err(anyhow!(
             "callback {}.{} returns a value but has no fallback",
             interface.camel_case(),
             cb.name.camel_case()
-        )
-        .into()),
+        )),
     }
 }
 

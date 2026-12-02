@@ -3,7 +3,9 @@ use crate::backend::PlatformLocations;
 use std::path::PathBuf;
 use std::process::Command;
 
-use crate::cli::{BindingBuilder, BindingBuilderSettings};
+use anyhow::Context;
+
+use crate::cli::{run_command, BindingBuilder, BindingBuilderSettings};
 
 pub(crate) struct CBindingBuilder {
     settings: BindingBuilderSettings,
@@ -38,7 +40,7 @@ impl BindingBuilder for CBindingBuilder {
         "c"
     }
 
-    fn generate(&mut self, _is_packaging: bool, generate_doxygen: bool) {
+    fn generate(&mut self, _is_packaging: bool, generate_doxygen: bool) -> anyhow::Result<()> {
         let config = crate::backend::c::CBindgenConfig {
             output_dir: self.output_dir(),
             ffi_name: self.settings.ffi_name,
@@ -48,45 +50,40 @@ impl BindingBuilder for CBindingBuilder {
         };
 
         crate::backend::c::generate_c_package(&self.settings.library, &config)
-            .expect("failed to package C lib");
     }
 
-    fn build(&mut self) {
+    fn build(&mut self) -> anyhow::Result<()> {
         // Clear/create build directory
         let build_dir = self.build_dir();
         if build_dir.exists() {
-            std::fs::remove_dir_all(&build_dir).unwrap();
+            std::fs::remove_dir_all(&build_dir)
+                .with_context(|| format!("failed to remove {}", build_dir.display()))?;
         }
-        std::fs::create_dir_all(&build_dir).unwrap();
+        std::fs::create_dir_all(&build_dir)
+            .with_context(|| format!("failed to create {}", build_dir.display()))?;
 
         // CMake configure
-        let result = Command::new("cmake")
-            .current_dir(&build_dir)
-            .arg("..")
-            .status()
-            .expect("cmake failed");
-        assert!(result.success());
+        run_command(Command::new("cmake").current_dir(&build_dir).arg(".."))?;
 
         // CMake build
-        let result = Command::new("cmake")
-            .current_dir(&build_dir)
-            .args(["--build", ".", "--config", "Debug"])
-            .status()
-            .expect("cmake failed");
-        assert!(result.success());
+        run_command(
+            Command::new("cmake")
+                .current_dir(&build_dir)
+                .args(["--build", ".", "--config", "Debug"]),
+        )
     }
 
-    fn test(&mut self) {
+    fn test(&mut self) -> anyhow::Result<()> {
         // Run unit tests
-        let result = Command::new("ctest")
-            .current_dir(self.build_dir())
-            .args([".", "-C", "Debug"])
-            .status()
-            .unwrap();
-        assert!(result.success());
+        run_command(
+            Command::new("ctest")
+                .current_dir(self.build_dir())
+                .args([".", "-C", "Debug"]),
+        )
     }
 
-    fn package(&mut self) {
+    fn package(&mut self) -> anyhow::Result<()> {
         // Already done in generate
+        Ok(())
     }
 }

@@ -4,7 +4,10 @@ pub(crate) mod builders;
 use std::fs;
 use std::fs::File;
 use std::path::PathBuf;
+use std::process::Command;
 use std::rc::Rc;
+
+use anyhow::{ensure, Context};
 
 use crate::backend::*;
 use crate::model::Library;
@@ -12,18 +15,18 @@ use crate::model::Library;
 use crate::cli::args::{Args, PackageOptions};
 
 /// Run the binding generator
-pub fn run(settings: BindingBuilderSettings) {
+pub fn run(settings: BindingBuilderSettings) -> anyhow::Result<()> {
     let args = Args::get();
 
     let (options, platforms) = {
         let span = tracing::info_span!("configure()");
-        span.in_scope(|| get_platforms(&args))
+        span.in_scope(|| get_platforms(&args))?
     };
 
     if args.build_c {
         let mut builder =
             builders::c::CBindingBuilder::new(settings.clone(), platforms.cpp, &args.extra_files);
-        builder.run(options);
+        builder.run(options)?;
     }
     if args.build_dotnet {
         let mut builder = builders::dotnet::DotnetBindingBuilder::new(
@@ -31,13 +34,14 @@ pub fn run(settings: BindingBuilderSettings) {
             platforms.dotnet,
             &args.extra_files,
         );
-        builder.run(options);
+        builder.run(options)?;
     }
     if args.build_java {
         let mut builder =
             builders::java::JavaBindingBuilder::new(settings, platforms.java, &args.extra_files);
-        builder.run(options);
+        builder.run(options)?;
     }
+    Ok(())
 }
 
 struct LanguagePlatforms {
@@ -56,7 +60,7 @@ impl LanguagePlatforms {
     }
 }
 
-fn get_single_platform(args: &Args) -> (RunOptions, LanguagePlatforms) {
+fn get_single_platform(args: &Args) -> anyhow::Result<(RunOptions, LanguagePlatforms)> {
     let artifact_dir = match &args.artifact_dir {
         Some(x) => {
             tracing::info!("Artifact dir is {}", x.display());
@@ -71,7 +75,8 @@ fn get_single_platform(args: &Args) -> (RunOptions, LanguagePlatforms) {
 
     let platform = match args.target_platform {
         None => {
-            let platform = Platform::guess_current().expect("Could not determine current platform");
+            let platform = Platform::guess_current()
+                .context("could not determine the host platform; pass --target")?;
             tracing::info!(
                 "No target platform specified assuming target is the host platform: {}",
                 platform
@@ -89,16 +94,17 @@ fn get_single_platform(args: &Args) -> (RunOptions, LanguagePlatforms) {
         package: false,
         docs: args.generate_doxygen,
     };
-    (options, LanguagePlatforms::same(platforms))
+    Ok((options, LanguagePlatforms::same(platforms)))
 }
 
 fn get_packaging_platforms(
     dir: &PathBuf,
     options: PackageOptions,
-) -> (RunOptions, LanguagePlatforms) {
+) -> anyhow::Result<(RunOptions, LanguagePlatforms)> {
     let mut platforms = PlatformLocations::new();
-    for entry in fs::read_dir(dir).unwrap() {
-        let entry = entry.unwrap();
+    let read_error = || format!("failed to read the package directory {}", dir.display());
+    for entry in fs::read_dir(dir).with_context(read_error)? {
+        let entry = entry.with_context(read_error)?;
         let path = entry.path();
         if path.is_dir() {
             if let Some(p) = Platform::find(&entry.file_name().to_string_lossy()) {
@@ -107,7 +113,11 @@ fn get_packaging_platforms(
         }
     }
 
-    assert!(!platforms.is_empty(), "No platforms found!");
+    ensure!(
+        !platforms.is_empty(),
+        "no target triple directories found in {}",
+        dir.display()
+    );
 
     for p in platforms.iter() {
         tracing::info!("Platform {} in {}", p.platform, p.location.display());
@@ -155,18 +165,28 @@ fn get_packaging_platforms(
         docs: false,
     };
 
-    (options, LanguagePlatforms { cpp, dotnet, java })
+    Ok((options, LanguagePlatforms { cpp, dotnet, java }))
 }
 
-fn get_platforms(args: &Args) -> (RunOptions, LanguagePlatforms) {
+fn get_platforms(args: &Args) -> anyhow::Result<(RunOptions, LanguagePlatforms)> {
     if let Some(dir) = &args.package_dir {
         let config_path = args
             .package_options
             .as_ref()
-            .expect("You must specify the options file when packaging");
+            .context("packaging needs the options file (--options)")?;
         let options: PackageOptions = {
-            let file = File::open(config_path).expect("Error opening package options file");
-            serde_json::from_reader(file).expect("Error reading package options JSON")
+            let file = File::open(config_path).with_context(|| {
+                format!(
+                    "failed to open the package options {}",
+                    config_path.display()
+                )
+            })?;
+            serde_json::from_reader(file).with_context(|| {
+                format!(
+                    "failed to read the package options {}",
+                    config_path.display()
+                )
+            })?
         };
 
         get_packaging_platforms(dir, options)
@@ -223,39 +243,57 @@ impl Default for RunOptions {
 
 trait BindingBuilder: Sized {
     fn name() -> &'static str;
-    fn generate(&mut self, is_packaging: bool, generate_docs: bool);
-    fn build(&mut self);
-    fn test(&mut self);
-    fn package(&mut self);
+    fn generate(&mut self, is_packaging: bool, generate_docs: bool) -> anyhow::Result<()>;
+    fn build(&mut self) -> anyhow::Result<()>;
+    fn test(&mut self) -> anyhow::Result<()>;
+    fn package(&mut self) -> anyhow::Result<()>;
 
-    fn run(&mut self, options: RunOptions) {
+    fn run(&mut self, options: RunOptions) -> anyhow::Result<()> {
         let span = tracing::info_span!("generate()", lang = Self::name());
         span.in_scope(|| {
             tracing::info!("begin");
-            self.generate(options.package, options.docs);
+            self.generate(options.package, options.docs)
+                .with_context(|| format!("generating the {} bindings failed", Self::name()))?;
             tracing::info!("end");
-        });
+            anyhow::Ok(())
+        })?;
 
         if options.package {
             let span = tracing::info_span!("package()", lang = Self::name());
             span.in_scope(|| {
                 tracing::info!("begin");
-                self.package();
+                self.package()
+                    .with_context(|| format!("packaging the {} bindings failed", Self::name()))?;
                 tracing::info!("end");
-            });
+                anyhow::Ok(())
+            })?;
         } else if options.test {
             let span = tracing::info_span!("build()", lang = Self::name());
             span.in_scope(|| {
                 tracing::info!("begin");
-                self.build();
+                self.build()
+                    .with_context(|| format!("building the {} bindings failed", Self::name()))?;
                 tracing::info!("end");
-            });
+                anyhow::Ok(())
+            })?;
             let span = tracing::info_span!("test()", lang = Self::name());
             span.in_scope(|| {
                 tracing::info!("begin");
-                self.test();
+                self.test()
+                    .with_context(|| format!("testing the {} bindings failed", Self::name()))?;
                 tracing::info!("end");
-            });
+                anyhow::Ok(())
+            })?;
         }
+        Ok(())
     }
+}
+
+/// run a build tool, failing if it can't start or exits unsuccessfully
+fn run_command(command: &mut Command) -> anyhow::Result<()> {
+    let status = command
+        .status()
+        .with_context(|| format!("failed to start {command:?}"))?;
+    ensure!(status.success(), "{command:?} failed with {status}");
+    Ok(())
 }

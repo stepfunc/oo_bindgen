@@ -4,8 +4,10 @@ import io.stepfunc.foo.DurationEchoFunctions;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
+import org.joou.ULong;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.joou.Unsigned.ulong;
 
 public class DurationTest {
     @Test
@@ -34,5 +36,24 @@ public class DurationTest {
         Duration test = Duration.ofDays(41);
         assertThat(DurationEchoFunctions.millisecondsEcho(test)).isEqualTo(test);
         assertThat(DurationEchoFunctions.secondsEcho(test)).isEqualTo(test);
+    }
+
+    @Test
+    public void NegativeDurationIsZeroTest() {
+        // a Duration of -1 ms has -1 seconds and 999,000,000 nanoseconds
+        Duration test = Duration.ofMillis(-1);
+        assertThat(DurationEchoFunctions.millisecondsToCount(test)).isEqualTo(ulong(0));
+        assertThat(DurationEchoFunctions.secondsToCount(test)).isEqualTo(ulong(0));
+    }
+
+    @Test
+    public void DurationAboveMaxCountSaturatesTest() {
+        assertThat(DurationEchoFunctions.millisecondsToCount(Duration.ofSeconds(Long.MAX_VALUE))).isEqualTo(ULong.MAX);
+    }
+
+    @Test
+    public void CountAboveLongMaxSaturatesTest() {
+        assertThat(DurationEchoFunctions.millisecondsFromCount(ULong.MAX)).isEqualTo(Duration.ofMillis(Long.MAX_VALUE));
+        assertThat(DurationEchoFunctions.secondsFromCount(ULong.MAX)).isEqualTo(Duration.ofSeconds(Long.MAX_VALUE));
     }
 }

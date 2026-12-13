@@ -15,8 +15,12 @@ pub(crate) trait ConvertToDotNet {
 impl ConvertToDotNet for DurationType {
     fn convert_to_dotnet(&self, from: &str) -> Option<String> {
         match self {
-            Self::Milliseconds => Some(format!("TimeSpan.FromMilliseconds({from})")),
-            Self::Seconds => Some(format!("TimeSpan.FromSeconds({from})")),
+            Self::Milliseconds => Some(format!(
+                "global::Helpers.TimeSpanConversion.FromMilliseconds({from})"
+            )),
+            Self::Seconds => Some(format!(
+                "global::Helpers.TimeSpanConversion.FromSeconds({from})"
+            )),
         }
     }
 }

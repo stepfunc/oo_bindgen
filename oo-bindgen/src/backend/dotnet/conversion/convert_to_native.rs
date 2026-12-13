@@ -11,8 +11,14 @@ pub(crate) trait ConvertToNative {
 impl ConvertToNative for DurationType {
     fn convert_to_native(&self, from: &str) -> Option<String> {
         match self {
-            Self::Milliseconds => Some(format!("(ulong){from}.TotalMilliseconds")),
-            Self::Seconds => Some(format!("(ulong){from}.TotalSeconds")),
+            // a negative TimeSpan saturates to 0, since casting a negative double to ulong is
+            // runtime-dependent; TimeSpan.MaxValue fits in a ulong of either unit
+            Self::Milliseconds => Some(format!(
+                "(ulong)global::System.Math.Max(0.0, {from}.TotalMilliseconds)"
+            )),
+            Self::Seconds => Some(format!(
+                "(ulong)global::System.Math.Max(0.0, {from}.TotalSeconds)"
+            )),
         }
     }
 

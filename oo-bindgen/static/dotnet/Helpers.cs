@@ -26,6 +26,23 @@ namespace Helpers
         }
     }
 
+    // converts a native count to a TimeSpan, saturating to TimeSpan.MaxValue instead of throwing
+    internal static class TimeSpanConversion
+    {
+        private const ulong MaxMilliseconds = long.MaxValue / TimeSpan.TicksPerMillisecond;
+        private const ulong MaxSeconds = long.MaxValue / TimeSpan.TicksPerSecond;
+
+        internal static TimeSpan FromMilliseconds(ulong value)
+        {
+            return value > MaxMilliseconds ? TimeSpan.MaxValue : TimeSpan.FromTicks((long)value * TimeSpan.TicksPerMillisecond);
+        }
+
+        internal static TimeSpan FromSeconds(ulong value)
+        {
+            return value > MaxSeconds ? TimeSpan.MaxValue : TimeSpan.FromTicks((long)value * TimeSpan.TicksPerSecond);
+        }
+    }
+
     internal static class RustString
     {
         internal static IntPtr ToNative(string value)

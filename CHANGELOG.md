@@ -27,6 +27,7 @@
 * :beetle: A failure to write or flush the end of a generated file, such as a full disk, fails generation instead of panicking or leaving a truncated file.
 * :star: The C++ bindings throw `std::runtime_error` when a call reaches a library whose version differs from the headers, as the C# and Java bindings do when they load it. Destructors and the version function don't check.
 * :wrench: Generator errors name what failed: the path of a file or directory that couldn't be created, written, copied or removed, and the documentation Doxygen was generating.
+* :bell: Durations saturate when they cross between Rust and Java, C# or C++. A negative duration passed to the library becomes 0, and one too large for a 64-bit count of its unit becomes the largest count, where it previously wrapped to a huge value or, in Java, threw `ArithmeticException`. A duration returned to Java, C# or C++ that `java.time.Duration`, `TimeSpan` or `std::chrono::steady_clock::duration` can't hold becomes that type's maximum, where it previously wrapped negative or, in C#, threw `OverflowException`. A library whose setter treats 0 as "off" now sees a negative duration as 0 and turns the feature off. See [#186](https://github.com/stepfunc/oo_bindgen/issues/186).
 
 ### 0.8.9 ###
 * :beetle: The generated CMake package no longer sets `CMAKE_CXX_STANDARD` to 11 in the project that finds it, which lowered the C++ standard of the project's own targets. It still requires C++14 for targets that link the library.

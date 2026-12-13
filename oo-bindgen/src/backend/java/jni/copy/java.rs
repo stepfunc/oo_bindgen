@@ -134,15 +134,17 @@ impl<'local> ULong<'local> {
 jni::bind_java_type! {
     pub(crate) Duration => "java.time.Duration",
     methods {
-        static fn of_millis { sig = (jlong) -> Duration, name = "ofMillis" },
         static fn of_seconds { sig = (jlong) -> Duration, name = "ofSeconds" },
+        static fn of_seconds_and_nanos { sig = (jlong, jlong) -> Duration, name = "ofSeconds" },
         fn get_seconds { sig = () -> jlong, name = "getSeconds" },
         fn get_nano { sig = () -> jint, name = "getNano" },
     },
 }
 
-// The conversions saturate: a negative `Duration` becomes 0, and a count too large for the target
-// becomes its maximum. `toMillis()` isn't used because it throws past `Long.MAX_VALUE` milliseconds.
+// The conversions saturate: a negative `Duration` becomes 0, a `Duration` too large for a `u64`
+// count becomes `u64::MAX`, and a count of seconds above `Long.MAX_VALUE` becomes `Long.MAX_VALUE`
+// seconds. Every `u64` of milliseconds fits exactly. `toMillis()` isn't used because it throws past
+// `Long.MAX_VALUE` milliseconds.
 impl<'local> Duration<'local> {
     pub(crate) fn to_rust_millis(&self, env: &jni::Env) -> jni::errors::Result<u64> {
         // a negative `Duration` has negative seconds, since `getNano()` is from 0 to 999,999,999
@@ -159,7 +161,9 @@ impl<'local> Duration<'local> {
     }
 
     pub(crate) fn from_rust_millis(env: &mut jni::Env<'local>, value: u64) -> jni::errors::Result<Self> {
-        Self::of_millis(env, Self::to_jlong(value))
+        // `ofMillis` takes a signed count, so build it from seconds, which fit, and nanoseconds
+        let nanos = (value % 1_000) * 1_000_000;
+        Self::of_seconds_and_nanos(env, Self::to_jlong(value / 1_000), Self::to_jlong(nanos))
     }
 
     pub(crate) fn from_rust_seconds(env: &mut jni::Env<'local>, value: u64) -> jni::errors::Result<Self> {

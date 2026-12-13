@@ -26,20 +26,19 @@ namespace Helpers
         }
     }
 
-    // converts a native count to a TimeSpan, saturating to TimeSpan.MaxValue instead of throwing
+    // converts between a TimeSpan and a native count of a unit in integer ticks, saturating instead
+    // of throwing: a negative TimeSpan becomes 0, and a count too large becomes TimeSpan.MaxValue
     internal static class TimeSpanConversion
     {
-        private const ulong MaxMilliseconds = long.MaxValue / TimeSpan.TicksPerMillisecond;
-        private const ulong MaxSeconds = long.MaxValue / TimeSpan.TicksPerSecond;
-
-        internal static TimeSpan FromMilliseconds(ulong value)
+        internal static ulong ToCount(TimeSpan value, long ticksPerUnit)
         {
-            return value > MaxMilliseconds ? TimeSpan.MaxValue : TimeSpan.FromTicks((long)value * TimeSpan.TicksPerMillisecond);
+            var ticks = value.Ticks;
+            return ticks <= 0 ? 0UL : (ulong)(ticks / ticksPerUnit);
         }
 
-        internal static TimeSpan FromSeconds(ulong value)
+        internal static TimeSpan FromCount(ulong value, long ticksPerUnit)
         {
-            return value > MaxSeconds ? TimeSpan.MaxValue : TimeSpan.FromTicks((long)value * TimeSpan.TicksPerSecond);
+            return value > (ulong)(long.MaxValue / ticksPerUnit) ? TimeSpan.MaxValue : TimeSpan.FromTicks((long)value * ticksPerUnit);
         }
     }
 

@@ -16,10 +16,10 @@ impl ConvertToDotNet for DurationType {
     fn convert_to_dotnet(&self, from: &str) -> Option<String> {
         match self {
             Self::Milliseconds => Some(format!(
-                "global::Helpers.TimeSpanConversion.FromMilliseconds({from})"
+                "global::Helpers.TimeSpanConversion.FromCount({from}, global::System.TimeSpan.TicksPerMillisecond)"
             )),
             Self::Seconds => Some(format!(
-                "global::Helpers.TimeSpanConversion.FromSeconds({from})"
+                "global::Helpers.TimeSpanConversion.FromCount({from}, global::System.TimeSpan.TicksPerSecond)"
             )),
         }
     }

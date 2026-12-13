@@ -44,10 +44,20 @@ static void test_count_above_duration_max_saturates()
     assert(foo::DurationEchoFunctions::seconds_from_count(UINT64_MAX) == Duration::max());
 }
 
+static void test_duration_max_to_count()
+{
+    using Duration = std::chrono::steady_clock::duration;
+    const uint64_t max_ms = std::chrono::duration_cast<std::chrono::milliseconds>(Duration::max()).count();
+    const uint64_t max_s = std::chrono::duration_cast<std::chrono::seconds>(Duration::max()).count();
+    assert(foo::DurationEchoFunctions::milliseconds_to_count(Duration::max()) == max_ms);
+    assert(foo::DurationEchoFunctions::seconds_to_count(Duration::max()) == max_s);
+}
+
 void duration_tests()
 {
     test_duration_milli_seconds();
     test_duration_seconds();
     test_negative_duration_is_zero();
     test_count_above_duration_max_saturates();
+    test_duration_max_to_count();
 }

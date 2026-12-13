@@ -46,14 +46,24 @@ public class DurationTest {
         assertThat(DurationEchoFunctions.secondsToCount(test)).isEqualTo(ulong(0));
     }
 
+    // u64::MAX milliseconds is 18,446,744,073,709,551 seconds and 615 milliseconds
+    private static final long MAX_COUNT_SECONDS = 18_446_744_073_709_551L;
+
     @Test
     public void DurationAboveMaxCountSaturatesTest() {
+        assertThat(DurationEchoFunctions.millisecondsToCount(Duration.ofSeconds(MAX_COUNT_SECONDS, 614_000_000))).isEqualTo(ULong.valueOf("18446744073709551614"));
+        assertThat(DurationEchoFunctions.millisecondsToCount(Duration.ofSeconds(MAX_COUNT_SECONDS, 615_000_000))).isEqualTo(ULong.MAX);
+        assertThat(DurationEchoFunctions.millisecondsToCount(Duration.ofSeconds(MAX_COUNT_SECONDS, 616_000_000))).isEqualTo(ULong.MAX);
         assertThat(DurationEchoFunctions.millisecondsToCount(Duration.ofSeconds(Long.MAX_VALUE))).isEqualTo(ULong.MAX);
     }
 
     @Test
-    public void CountAboveLongMaxSaturatesTest() {
-        assertThat(DurationEchoFunctions.millisecondsFromCount(ULong.MAX)).isEqualTo(Duration.ofMillis(Long.MAX_VALUE));
+    public void MaxCountOfMillisecondsIsExactTest() {
+        assertThat(DurationEchoFunctions.millisecondsFromCount(ULong.MAX)).isEqualTo(Duration.ofSeconds(MAX_COUNT_SECONDS, 615_000_000));
+    }
+
+    @Test
+    public void CountOfSecondsAboveLongMaxSaturatesTest() {
         assertThat(DurationEchoFunctions.secondsFromCount(ULong.MAX)).isEqualTo(Duration.ofSeconds(Long.MAX_VALUE));
     }
 }

@@ -11,8 +11,12 @@ pub(crate) trait ConvertToNative {
 impl ConvertToNative for DurationType {
     fn convert_to_native(&self, from: &str) -> Option<String> {
         match self {
-            Self::Milliseconds => Some(format!("(ulong){from}.TotalMilliseconds")),
-            Self::Seconds => Some(format!("(ulong){from}.TotalSeconds")),
+            Self::Milliseconds => Some(format!(
+                "global::Helpers.TimeSpanConversion.ToCount({from}, global::System.TimeSpan.TicksPerMillisecond)"
+            )),
+            Self::Seconds => Some(format!(
+                "global::Helpers.TimeSpanConversion.ToCount({from}, global::System.TimeSpan.TicksPerSecond)"
+            )),
         }
     }
 

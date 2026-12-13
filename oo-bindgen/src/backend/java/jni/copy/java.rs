@@ -134,28 +134,49 @@ impl<'local> ULong<'local> {
 jni::bind_java_type! {
     pub(crate) Duration => "java.time.Duration",
     methods {
-        static fn of_millis { sig = (jlong) -> Duration, name = "ofMillis" },
         static fn of_seconds { sig = (jlong) -> Duration, name = "ofSeconds" },
-        fn to_millis { sig = () -> jlong, name = "toMillis" },
+        static fn of_seconds_and_nanos { sig = (jlong, jlong) -> Duration, name = "ofSeconds" },
         fn get_seconds { sig = () -> jlong, name = "getSeconds" },
+        fn get_nano { sig = () -> jint, name = "getNano" },
     },
 }
 
+// The conversions saturate: a negative `Duration` becomes 0, a `Duration` too large for a `u64`
+// count becomes `u64::MAX`, and a count of seconds above `Long.MAX_VALUE` becomes `Long.MAX_VALUE`
+// seconds. Every `u64` of milliseconds fits exactly. `toMillis()` isn't used because it throws past
+// `Long.MAX_VALUE` milliseconds.
 impl<'local> Duration<'local> {
     pub(crate) fn to_rust_millis(&self, env: &jni::Env) -> jni::errors::Result<u64> {
-        Ok(self.to_millis(env)? as u64)
+        // a negative `Duration` has negative seconds, since `getNano()` is from 0 to 999,999,999
+        let seconds = self.get_seconds(env)?;
+        if seconds < 0 {
+            return Ok(0);
+        }
+        let millis = Self::to_u64(self.get_nano(env)?.into()) / 1_000_000;
+        Ok(Self::to_u64(seconds).saturating_mul(1_000).saturating_add(millis))
     }
 
     pub(crate) fn to_rust_seconds(&self, env: &jni::Env) -> jni::errors::Result<u64> {
-        Ok(self.get_seconds(env)? as u64)
+        Ok(Self::to_u64(self.get_seconds(env)?))
     }
 
     pub(crate) fn from_rust_millis(env: &mut jni::Env<'local>, value: u64) -> jni::errors::Result<Self> {
-        Self::of_millis(env, value as jni::sys::jlong)
+        // `ofMillis` takes a signed count, so build it from seconds, which fit, and nanoseconds
+        let nanos = (value % 1_000) * 1_000_000;
+        Self::of_seconds_and_nanos(env, Self::to_jlong(value / 1_000), Self::to_jlong(nanos))
     }
 
     pub(crate) fn from_rust_seconds(env: &mut jni::Env<'local>, value: u64) -> jni::errors::Result<Self> {
-        Self::of_seconds(env, value as jni::sys::jlong)
+        Self::of_seconds(env, Self::to_jlong(value))
+    }
+
+    // qualified, since `TryFrom` isn't in the 2018 prelude
+    fn to_u64(value: jni::sys::jlong) -> u64 {
+        std::convert::TryFrom::try_from(value).unwrap_or(0)
+    }
+
+    fn to_jlong(value: u64) -> jni::sys::jlong {
+        std::convert::TryFrom::try_from(value).unwrap_or(jni::sys::jlong::MAX)
     }
 }
 

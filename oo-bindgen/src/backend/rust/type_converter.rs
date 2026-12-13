@@ -101,7 +101,11 @@ impl TypeConversion for StructDeclarationHandle {
 impl TypeConversion for DurationType {
     fn convert_to_c(&self, f: &mut dyn Printer, from: &str, to: &str) -> FormattingResult<()> {
         match self {
-            DurationType::Milliseconds => f.writeln(&format!("{to}{from}.as_millis() as u64")),
+            // saturates, since `as_millis` returns a `u128`; qualified because `TryFrom` isn't
+            // in the 2018 prelude
+            DurationType::Milliseconds => f.writeln(&format!(
+                "{to}<u64 as std::convert::TryFrom<u128>>::try_from({from}.as_millis()).unwrap_or(u64::MAX)"
+            )),
             DurationType::Seconds => f.writeln(&format!("{to}{from}.as_secs()")),
         }
     }

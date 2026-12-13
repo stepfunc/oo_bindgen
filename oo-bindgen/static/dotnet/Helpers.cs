@@ -26,6 +26,22 @@ namespace Helpers
         }
     }
 
+    // converts between a TimeSpan and a native count of a unit in integer ticks, saturating instead
+    // of throwing: a negative TimeSpan becomes 0, and a count too large becomes TimeSpan.MaxValue
+    internal static class TimeSpanConversion
+    {
+        internal static ulong ToCount(TimeSpan value, long ticksPerUnit)
+        {
+            var ticks = value.Ticks;
+            return ticks <= 0 ? 0UL : (ulong)(ticks / ticksPerUnit);
+        }
+
+        internal static TimeSpan FromCount(ulong value, long ticksPerUnit)
+        {
+            return value > (ulong)(long.MaxValue / ticksPerUnit) ? TimeSpan.MaxValue : TimeSpan.FromTicks((long)value * ticksPerUnit);
+        }
+    }
+
     internal static class RustString
     {
         internal static IntPtr ToNative(string value)

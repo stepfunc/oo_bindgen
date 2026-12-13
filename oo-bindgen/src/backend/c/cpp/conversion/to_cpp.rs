@@ -8,8 +8,10 @@ pub(crate) trait ToCpp {
 impl ToCpp for DurationType {
     fn to_cpp(&self, expr: String) -> String {
         match self {
-            DurationType::Milliseconds => format!("::convert::from_milli_sec_u64({expr})"),
-            DurationType::Seconds => format!("::convert::from_sec_u64({expr})"),
+            DurationType::Milliseconds => {
+                format!("::convert::from_u64<std::chrono::milliseconds>({expr})")
+            }
+            DurationType::Seconds => format!("::convert::from_u64<std::chrono::seconds>({expr})"),
         }
     }
 }

@@ -45,6 +45,13 @@ pub fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
         .doc("Duration of a count of seconds")?
         .build_static("seconds_from_count")?;
 
+    let duration_s_to_ms_func = lib
+        .define_function("duration_s_to_ms")?
+        .param("value", DurationType::Seconds, "Duration")?
+        .returns(DurationType::Milliseconds, "Duration")?
+        .doc("Return a duration received in seconds as milliseconds")?
+        .build_static("seconds_to_milliseconds")?;
+
     // Declare static class
     lib.define_static_class("duration_echo_functions")?
         .static_method(duration_ms_echo_func)?
@@ -53,6 +60,7 @@ pub fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
         .static_method(duration_s_to_count_func)?
         .static_method(duration_ms_from_count_func)?
         .static_method(duration_s_from_count_func)?
+        .static_method(duration_s_to_ms_func)?
         .doc("Duration echos functions")?
         .build()?;
 

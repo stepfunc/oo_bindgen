@@ -23,3 +23,7 @@ pub fn duration_ms_from_count(count: u64) -> Duration {
 pub fn duration_s_from_count(count: u64) -> Duration {
     Duration::from_secs(count)
 }
+
+pub fn duration_s_to_ms(value: Duration) -> Duration {
+    value
+}

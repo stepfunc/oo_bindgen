@@ -27,8 +27,18 @@ static void test_duration_s(void)
     assert(result == UINT64_MAX);
 }
 
+static void test_duration_above_max_ms_saturates(void)
+{
+    // the largest count of seconds whose milliseconds fit in a uint64_t
+    const uint64_t max_s = UINT64_MAX / 1000;
+    assert(foo_duration_s_to_ms(max_s) == max_s * 1000);
+    assert(foo_duration_s_to_ms(max_s + 1) == UINT64_MAX);
+    assert(foo_duration_s_to_ms(UINT64_MAX) == UINT64_MAX);
+}
+
 void duration_tests(void)
 {
     test_duration_ms();
     test_duration_s();
+    test_duration_above_max_ms_saturates();
 }

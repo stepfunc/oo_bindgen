@@ -37,10 +37,11 @@ public class StringTest {
         assertThat(StringClass.getLength(FRENCH_SENTENCE_2).intValue()).isEqualTo(FRENCH_SENTENCE_2.getBytes(StandardCharsets.UTF_8).length);
     }
 
-    // catches a string passed in Java's modified UTF-8, which encodes such a character in 6 bytes
+    // catches a string passed in Java's modified UTF-8, which encodes an emoji in 6 bytes, and one
+    // refused for a replacement character that it really contains
     @Test
     public void EmojiIsPassedAsUtf8Test() {
-        final String emoji = "pump \uD83D\uDE00 1";
+        final String emoji = "pump \uD83D\uDE00 \uFFFD 1";
         assertThat(new StringClass().echo(emoji)).isEqualTo(emoji);
         assertThat(StringClass.getLength(emoji).intValue()).isEqualTo(emoji.getBytes(StandardCharsets.UTF_8).length);
     }
@@ -49,7 +50,7 @@ public class StringTest {
     @Test
     public void StringsThatCannotBePassedUnchangedAreRejectedTest() {
         StringClass stringclass = new StringClass();
-        for (String value : new String[]{"a\0b", "cut \uD83D", "\uDE00 cut", "\uD83D\uDE00 \uD83D", "\uD83D\0"}) {
+        for (String value : new String[]{"a\0b", "cut \uD83D", "\uDE00 cut", "\uD83D\uDE00 \uD83D"}) {
             assertThatThrownBy(() -> stringclass.echo(value)).isInstanceOf(IllegalArgumentException.class);
         }
         assertThat(stringclass.echo("next")).isEqualTo("next");

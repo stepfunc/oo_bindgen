@@ -95,19 +95,17 @@ pub(crate) fn string_to_rust(env: &mut Env, value: &JString) -> Result<CString> 
     let string = chars.to_str();
     // decoding replaces what it can't decode, which then doesn't encode to the same characters
     if *JNIString::new(&string) != *chars {
-        return Err(illegal_argument(env, "string has an unpaired surrogate"));
+        return illegal_argument(env, "string has an unpaired surrogate");
     }
     CString::new(string.into_owned())
-        .map_err(|_| illegal_argument(env, "string has a NUL character"))
+        .or_else(|_| illegal_argument(env, "string has a NUL character"))
 }
 
-/// Throw an `IllegalArgumentException`, returning the error that leaves it pending
-fn illegal_argument(env: &mut Env, message: &str) -> Error {
+/// Throw an `IllegalArgumentException`
+fn illegal_argument<T>(env: &mut Env, message: &str) -> Result<T> {
     let class = jni::jni_str!("java/lang/IllegalArgumentException");
-    match env.throw_new(class, JNIString::new(message)) {
-        Ok(()) => Error::JavaException,
-        Err(err) => err,
-    }
+    env.throw_new(class, JNIString::new(message))?;
+    Err(Error::JavaException)
 }
 
 pub(crate) fn string_to_jni<'local>(

@@ -1,5 +1,6 @@
 # While dnp3 2.0 is in development, pull requests run only the Linux jobs. Manual runs and pushes
-# to main run everything. The full configuration is kept in .github/ci-full/ci.yml.
+# to main run everything. To run everything on pull requests again, remove each condition on
+# `github.event_name`, keeping the longer list in the test matrix.
 name: CI
 on:
   push:

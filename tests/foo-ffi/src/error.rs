@@ -37,8 +37,8 @@ pub(crate) fn echo_password(password: &CStr) -> std::result::Result<&CStr, crate
 }
 
 pub(crate) fn check_credentials(
-    credentials: crate::ffi::Credentials,
     _callback: crate::ffi::CallbackInterface,
+    credentials: crate::ffi::Credentials,
 ) -> std::result::Result<(), crate::ffi::MyError> {
     validate_password(credentials.password())
 }

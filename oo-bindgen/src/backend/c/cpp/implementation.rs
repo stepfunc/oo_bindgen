@@ -698,6 +698,59 @@ fn cpp_function_arg_invocation(args: &[Arg<FunctionArgument, Validated>]) -> Str
 
 const RETURN_VALUE: &str = "_oo_bindgen_return_value";
 
+/// Throw if an interface passed by `unique_ptr` is null
+///
+/// Every one is checked before any is converted: converting releases it to native code, so one
+/// released before another turned out to be null would leak.
+fn write_null_interface_checks(
+    f: &mut dyn Printer,
+    func: &Function<Validated>,
+) -> FormattingResult<()> {
+    for arg in &func.arguments {
+        match &arg.arg_type {
+            FunctionArgument::Interface(x) if x.is_move_type() => {
+                write_null_interface_check(f, &arg.name)?;
+            }
+            FunctionArgument::Struct(x) => write_struct_interface_checks(f, x, &arg.name)?,
+            FunctionArgument::Basic(_)
+            | FunctionArgument::String(_)
+            | FunctionArgument::Collection(_)
+            | FunctionArgument::StructRef(_)
+            | FunctionArgument::ClassRef(_)
+            | FunctionArgument::Interface(_) => {}
+        }
+    }
+    Ok(())
+}
+
+/// Check each interface in the struct at `path`
+fn write_struct_interface_checks(
+    f: &mut dyn Printer,
+    value: &UniversalOr<FunctionArgStructField>,
+    path: &str,
+) -> FormattingResult<()> {
+    // a universal struct can't hold an interface
+    let UniversalOr::Specific(value) = value else {
+        return Ok(());
+    };
+    for field in &value.fields {
+        let path = format!("{path}.{}", field.name);
+        match &field.field_type {
+            FunctionArgStructField::Interface(_) => write_null_interface_check(f, &path)?,
+            FunctionArgStructField::Struct(x) => write_struct_interface_checks(f, x, &path)?,
+            FunctionArgStructField::Basic(_) | FunctionArgStructField::String(_) => {}
+        }
+    }
+    Ok(())
+}
+
+fn write_null_interface_check(f: &mut dyn Printer, path: &str) -> FormattingResult<()> {
+    f.writeln(&format!("if(!{path})"))?;
+    blocked(f, |f| {
+        f.writeln(&format!("throw std::invalid_argument(\"{path} is null\");"))
+    })
+}
+
 fn write_function_wrapper(
     f: &mut dyn Printer,
     func: &Handle<Function<Validated>>,
@@ -798,6 +851,7 @@ fn write_function_wrapper(
             f.writeln("oo_bindgen_check_version();")?;
         }
         let c_func_name = func.to_c_type();
+        write_null_interface_checks(f, func)?;
         write_shadowed_conversions(f, func)?;
         match func.get_signature_type() {
             SignatureType::NoErrorNoReturn => {

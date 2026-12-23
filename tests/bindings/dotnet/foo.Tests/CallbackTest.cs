@@ -143,5 +143,30 @@ namespace foo.Tests
             Assert.Equal(numRuns, counters.numConstructorsCalled);
             Assert.Equal(numRuns, counters.numFinalizersCalled);
         }
+
+        // not inlined, so the callbacks are unreachable once it returns
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private void FailToConvert(Counters counters)
+        {
+            var credentials = new Credentials(new CallbackFinalizerCounterImpl(counters), "12345", null);
+            var callback = new CallbackFinalizerCounterImpl(counters);
+            Assert.Throws<NullReferenceException>(() => ClassWithPassword.CheckCredentials(callback, credentials));
+        }
+
+        // catches a callback, an argument or in a struct, that's handed over before an argument that
+        // fails to convert: native code never gets it, so nothing would release it
+        [Fact]
+        public void FailedConversionReleasesCallbacksTest()
+        {
+            var counters = new Counters();
+
+            FailToConvert(counters);
+
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+
+            Assert.Equal(2, counters.numConstructorsCalled);
+            Assert.Equal(2, counters.numFinalizersCalled);
+        }
     }
 }

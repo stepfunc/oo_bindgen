@@ -5,7 +5,7 @@
 //! the native library's documentation says. The `unsafe` blocks here and in the generated code
 //! rely on that contract.
 
-use std::ffi::c_void;
+use std::ffi::{c_void, CString};
 use std::io::Write;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
@@ -88,9 +88,26 @@ pub(crate) fn new_object<'local, T: Reference>(
     })
 }
 
-/// Copy a Java string into the modified UTF-8 that the native library receives
-pub(crate) fn string_to_rust(env: &Env, value: &JString) -> Result<JNIString> {
-    Ok(JNIString::from(value.mutf8_chars(env)?))
+/// Copy a Java string into the UTF-8 that the native library receives, or throw an
+/// `IllegalArgumentException` if a C string can't hold it unchanged
+pub(crate) fn string_to_rust(env: &mut Env, value: &JString) -> Result<CString> {
+    let chars = value.mutf8_chars(env)?;
+    let string = chars.to_str();
+    // decoding replaces what it can't decode, which then doesn't encode to the same characters
+    if *JNIString::new(&string) != *chars {
+        return Err(illegal_argument(env, "string has an unpaired surrogate"));
+    }
+    CString::new(string.into_owned())
+        .map_err(|_| illegal_argument(env, "string has a NUL character"))
+}
+
+/// Throw an `IllegalArgumentException`, returning the error that leaves it pending
+fn illegal_argument(env: &mut Env, message: &str) -> Error {
+    let class = jni::jni_str!("java/lang/IllegalArgumentException");
+    match env.throw_new(class, JNIString::new(message)) {
+        Ok(()) => Error::JavaException,
+        Err(err) => err,
+    }
 }
 
 pub(crate) fn string_to_jni<'local>(

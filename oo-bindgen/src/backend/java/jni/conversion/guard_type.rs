@@ -32,7 +32,7 @@ impl GuardType for AsynchronousInterface {}
 
 impl GuardType for StringType {
     fn guard_type(&self) -> Option<String> {
-        Some("jni::strings::JNIString".to_string())
+        Some("std::ffi::CString".to_string())
     }
 }
 

@@ -7,6 +7,7 @@ import java.io.UnsupportedEncodingException;
 import java.nio.charset.StandardCharsets;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 public class StringTest {
     final String ENGLISH_SENTENCE_1 = "I like to be home with my monkey and my dog";
@@ -34,5 +35,23 @@ public class StringTest {
         assertThat(StringClass.getLength(ENGLISH_SENTENCE_2).intValue()).isEqualTo(ENGLISH_SENTENCE_2.getBytes(StandardCharsets.UTF_8).length);
         assertThat(StringClass.getLength(FRENCH_SENTENCE_1).intValue()).isEqualTo(FRENCH_SENTENCE_1.getBytes(StandardCharsets.UTF_8).length);
         assertThat(StringClass.getLength(FRENCH_SENTENCE_2).intValue()).isEqualTo(FRENCH_SENTENCE_2.getBytes(StandardCharsets.UTF_8).length);
+    }
+
+    // catches a string passed in Java's modified UTF-8, which encodes such a character in 6 bytes
+    @Test
+    public void EmojiIsPassedAsUtf8Test() {
+        final String emoji = "pump \uD83D\uDE00 1";
+        assertThat(new StringClass().echo(emoji)).isEqualTo(emoji);
+        assertThat(StringClass.getLength(emoji).intValue()).isEqualTo(emoji.getBytes(StandardCharsets.UTF_8).length);
+    }
+
+    // catches a string cut at the NUL, and an unpaired surrogate replaced by another character
+    @Test
+    public void StringsThatCannotBePassedUnchangedAreRejectedTest() {
+        StringClass stringclass = new StringClass();
+        for (String value : new String[]{"a\0b", "cut \uD83D", "\uDE00 cut", "\uD83D\uDE00 \uD83D", "\uD83D\0"}) {
+            assertThatThrownBy(() -> stringclass.echo(value)).isInstanceOf(IllegalArgumentException.class);
+        }
+        assertThat(stringclass.echo("next")).isEqualTo("next");
     }
 }

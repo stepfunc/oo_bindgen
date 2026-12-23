@@ -135,15 +135,22 @@ impl<'a> RustCodegen<'a> {
                     "&"
                 };
 
+                // the lifetime of a reference that names one, as `&self` does
+                let reference = if ampersand.is_empty() {
+                    String::new()
+                } else {
+                    format!("&{field_lifetime}")
+                };
+
                 // Accessor
                 f.writeln("#[allow(clippy::needless_lifetimes)]")?;
                 f.writeln(&format!(
-                    "pub fn {name}{fn_lifetime}(&{lifetime}self) -> {ampersand}{return_type}",
+                    "pub fn {name}{fn_lifetime}(&{lifetime}self) -> {reference}{return_type}",
                     name = field.name,
                     return_type = field.field_type.as_rust_type(),
                     fn_lifetime = fn_lifetime,
                     lifetime = field_lifetime,
-                    ampersand = ampersand
+                    reference = reference
                 ))?;
                 blocked(f, |f| {
                     if let Some(conversion) = field.field_type.conversion() {
@@ -355,6 +362,8 @@ impl<'a> RustCodegen<'a> {
         }
 
         blocked(f, |f| {
+            write_null_checks(f, handle)?;
+
             for param in &handle.arguments {
                 if let Some(converter) = param.arg_type.conversion() {
                     converter.convert_from_c(f, &param.name, &format!("let {} = ", param.name))?;
@@ -631,5 +640,77 @@ impl<'a> RustCodegen<'a> {
             }
             Ok(())
         })
+    }
+}
+
+/// Return the error type's null error, if it has one, when a string or the output pointer is null,
+/// before the arguments are converted. The arguments the wrapper owns, such as callbacks, are dropped.
+fn write_null_checks(f: &mut dyn Printer, function: &Function<Validated>) -> FormattingResult<()> {
+    let Some(err) = function.error_type.get() else {
+        return Ok(());
+    };
+    let Some(null_error) = &err.null_error else {
+        return Ok(());
+    };
+
+    let mut pointers = Vec::new();
+    for arg in &function.arguments {
+        match &arg.arg_type {
+            FunctionArgument::String(_) => pointers.push(arg.name.to_string()),
+            FunctionArgument::Struct(x) => add_struct_strings(x, &arg.name, &mut pointers),
+            FunctionArgument::Basic(_)
+            | FunctionArgument::Collection(_)
+            | FunctionArgument::StructRef(_)
+            | FunctionArgument::ClassRef(_)
+            | FunctionArgument::Interface(_) => {}
+        }
+    }
+    if function.return_type.get().is_some() {
+        pointers.push("out".to_string());
+    }
+    if pointers.is_empty() {
+        return Ok(());
+    }
+
+    let condition: Vec<String> = pointers.iter().map(|x| format!("{x}.is_null()")).collect();
+    f.writeln(&format!("if {}", condition.join(" || ")))?;
+    blocked(f, |f| {
+        f.writeln(&format!(
+            "return {}::{}.into();",
+            err.inner.name.to_upper_camel_case(),
+            null_error.to_upper_camel_case()
+        ))
+    })
+}
+
+/// Add the path of each string in the struct at `path`
+fn add_struct_strings(
+    value: &UniversalOr<FunctionArgStructField>,
+    path: &str,
+    pointers: &mut Vec<String>,
+) {
+    match value {
+        UniversalOr::Specific(x) => {
+            for field in &x.fields {
+                let path = format!("{path}.{}", field.name);
+                match &field.field_type {
+                    FunctionArgStructField::String(_) => pointers.push(path),
+                    FunctionArgStructField::Struct(x) => add_struct_strings(x, &path, pointers),
+                    FunctionArgStructField::Basic(_) | FunctionArgStructField::Interface(_) => {}
+                }
+            }
+        }
+        UniversalOr::Universal(x) => add_universal_strings(x, path, pointers),
+    }
+}
+
+fn add_universal_strings(value: &UniversalStructHandle, path: &str, pointers: &mut Vec<String>) {
+    for field in &value.fields {
+        let path = format!("{path}.{}", field.name);
+        match &field.field_type {
+            UniversalStructField::String(_) => pointers.push(path),
+            UniversalStructField::Struct(x) => add_universal_strings(x, &path, pointers),
+            UniversalStructField::Basic(_) => {}
+        }
     }
 }

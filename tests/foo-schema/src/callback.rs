@@ -1,6 +1,9 @@
 use oo_bindgen::model::*;
 
-pub fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
+/// Returns the struct of names and the callback interface
+pub fn define(
+    lib: &mut LibraryBuilder,
+) -> BackTraced<(UniversalStructHandle, AsynchronousInterface)> {
     let names = lib.declare_universal_struct("names")?;
 
     let names = lib
@@ -51,7 +54,7 @@ pub fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
 
     let set_interface = lib
         .define_method("set_interface", callback_source.clone())?
-        .param("cb", interface, "Callback to add")?
+        .param("cb", interface.clone(), "Callback to add")?
         .doc("Add a callback")?
         .build()?;
 
@@ -71,7 +74,7 @@ pub fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
 
     let invoke_on_names = lib
         .define_method("invoke_on_names", callback_source.clone())?
-        .param("names", names, "First and last name")?
+        .param("names", names.clone(), "First and last name")?
         .doc("Invoke the on_names callback")?
         .build()?;
 
@@ -92,5 +95,5 @@ pub fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
         .doc("Class that demonstrate the usage of an async interface")?
         .build()?;
 
-    Ok(())
+    Ok((names, interface))
 }

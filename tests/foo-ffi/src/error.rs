@@ -36,6 +36,13 @@ pub(crate) fn echo_password(password: &CStr) -> std::result::Result<&CStr, crate
     }
 }
 
+pub(crate) fn check_credentials(
+    credentials: crate::ffi::Credentials,
+    _callback: crate::ffi::CallbackInterface,
+) -> std::result::Result<(), crate::ffi::MyError> {
+    validate_password(credentials.password())
+}
+
 pub(crate) fn class_with_password_create(
     password: &CStr,
 ) -> std::result::Result<*mut crate::ClassWithPassword, crate::ffi::MyError> {

@@ -115,6 +115,12 @@ pub(crate) enum BindingErrorVariant {
         error_type
     )]
     ErrorTypeAlreadyDefined { function: Name, error_type: Name },
+    #[error(
+        "The error type of exception '{}' already has a null error, so '{}' can't be another",
+        exception,
+        null_error
+    )]
+    NullErrorAlreadyDefined { exception: Name, null_error: Name },
     // ----------------- interface errors -------------------
     #[error(
         "Symbol '{}' is reserved and cannot be used as an interface method name",

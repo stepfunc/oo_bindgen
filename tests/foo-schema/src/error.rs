@@ -52,6 +52,11 @@ pub(crate) fn define(
     let credentials = lib
         .define_function_argument_struct(credentials)?
         .doc("A password and its owner")?
+        .add(
+            "audit",
+            callback.clone(),
+            "Callback, which is released unused",
+        )?
         .add("password", StringType, "secret password")?
         .add("owner", names, "Name of the owner")?
         .end_fields()?
@@ -60,8 +65,8 @@ pub(crate) fn define(
 
     let check_credentials_fn = lib
         .define_function("check_credentials")?
-        .param("credentials", credentials, "Password and its owner")?
         .param("callback", callback, "Callback, which is released unused")?
+        .param("credentials", credentials, "Password and its owner")?
         .fails_with(error_type.clone())?
         .doc("Check the password of some credentials")?
         .build_static_with_same_name()?;

@@ -142,7 +142,9 @@ pub(crate) fn call_native_function(
     is_constructor: bool,
 ) -> FormattingResult<()> {
     // Write the type conversions
-    for (idx, param) in method.arguments.iter().enumerate() {
+    let mut arguments: Vec<_> = method.arguments.iter().enumerate().collect();
+    arguments.sort_by_key(|(_, param)| param.arg_type.conversion_order());
+    for (idx, param) in arguments {
         let mut param_name = param.name.mixed_case();
         if idx == 0 {
             if let Some(first_param) = first_param_is_self.clone() {

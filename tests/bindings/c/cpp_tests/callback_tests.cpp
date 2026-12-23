@@ -92,7 +92,41 @@ static void simple_callback_test()
     assert(data->destructor_count == 1);
 }
 
+static void check_credentials(std::unique_ptr<foo::CallbackInterface> callback, std::unique_ptr<foo::CallbackInterface> audit)
+{
+    foo::Credentials credentials(std::move(audit), "12345", foo::Names("john", "smith"));
+    foo::ClassWithPassword::check_credentials(std::move(callback), std::move(credentials));
+}
+
+// catches a null interface that reaches native code, which would call into it, and one refused only after
+// the other was released to native code, which would leak
+static void null_callback_test()
+{
+    auto data = std::make_shared<Data>();
+    check_credentials(std::make_unique<CallbackInterface>(data), std::make_unique<CallbackInterface>(data));
+    assert(data->destructor_count == 2);
+
+    data->destructor_count = 0;
+    try {
+        check_credentials(nullptr, std::make_unique<CallbackInterface>(data));
+        assert(false);
+    }
+    catch (const std::invalid_argument&) {
+    }
+    assert(data->destructor_count == 1);
+
+    data->destructor_count = 0;
+    try {
+        check_credentials(std::make_unique<CallbackInterface>(data), nullptr);
+        assert(false);
+    }
+    catch (const std::invalid_argument&) {
+    }
+    assert(data->destructor_count == 1);
+}
+
 void callback_tests()
 {
     simple_callback_test();
+    null_callback_test();
 }

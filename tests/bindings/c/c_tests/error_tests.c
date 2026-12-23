@@ -66,9 +66,9 @@ static foo_my_error_t check_credentials(const char* password, const char* first_
         .first_name = first_name,
         .last_name = last_name,
     };
-    const foo_my_error_t result = foo_check_credentials(foo_credentials_init(password, owner), callback);
-    // the callback is released whether or not the call was refused
-    assert(destroyed == 1);
+    const foo_my_error_t result = foo_check_credentials(callback, foo_credentials_init(callback, password, owner));
+    // both callbacks are released whether or not the call was refused
+    assert(destroyed == 2);
     return result;
 }
 

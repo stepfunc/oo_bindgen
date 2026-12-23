@@ -237,7 +237,9 @@ where
     ))?;
     blocked(f, |f| {
         f.writeln(&format!("{struct_native_name} result;"))?;
-        for el in handle.fields() {
+        let mut fields: Vec<_> = handle.fields().collect();
+        fields.sort_by_key(|el| el.field_type.conversion_order());
+        for el in fields {
             let el_name = el.name.camel_case();
 
             let conversion = el

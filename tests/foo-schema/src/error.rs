@@ -1,6 +1,10 @@
 use oo_bindgen::model::*;
 
-pub(crate) fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
+pub(crate) fn define(
+    lib: &mut LibraryBuilder,
+    names: UniversalStructHandle,
+    callback: AsynchronousInterface,
+) -> BackTraced<()> {
     let error_type = lib
         .define_error_type(
             "my_error",
@@ -8,7 +12,7 @@ pub(crate) fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
             ExceptionType::UncheckedException,
         )?
         .add_error("bad_password", "Wrong password!")?
-        .add_error("null_argument", "Provided argument was NULL")?
+        .add_null_error("null_argument", "Provided argument was NULL")?
         .doc("Errors returned by the various functions")?
         .build()?;
 
@@ -44,6 +48,24 @@ pub(crate) fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
         .doc("Use a password and echoes it if it's valid")?
         .build_static_with_same_name()?;
 
+    let credentials = lib.declare_function_argument_struct("credentials")?;
+    let credentials = lib
+        .define_function_argument_struct(credentials)?
+        .doc("A password and its owner")?
+        .add("password", StringType, "secret password")?
+        .add("owner", names, "Name of the owner")?
+        .end_fields()?
+        .add_full_initializer("init")?
+        .build()?;
+
+    let check_credentials_fn = lib
+        .define_function("check_credentials")?
+        .param("credentials", credentials, "Password and its owner")?
+        .param("callback", callback, "Callback, which is released unused")?
+        .fails_with(error_type.clone())?
+        .doc("Check the password of some credentials")?
+        .build_static_with_same_name()?;
+
     let constructor = lib
         .define_constructor(my_class.clone())?
         .param("password", StringType, "secret password")?
@@ -68,6 +90,7 @@ pub(crate) fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
         .static_method(get_magic_number_fn)?
         .static_method(get_struct_fn)?
         .static_method(echo_password_fn)?
+        .static_method(check_credentials_fn)?
         .doc("A very special class")?
         .build()?;
 

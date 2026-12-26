@@ -23,15 +23,18 @@ fn define_inner_struct(lib: &mut LibraryBuilder) -> BackTraced<UniversalStructHa
     Ok(inner)
 }
 
-fn define_outer_struct(lib: &mut LibraryBuilder) -> BackTraced<UniversalStructHandle> {
+/// Returns the declaration, to pass the struct by reference, and the struct
+fn define_outer_struct(
+    lib: &mut LibraryBuilder,
+) -> BackTraced<(UniversalStructDeclaration, UniversalStructHandle)> {
     let inner_struct = define_inner_struct(lib)?;
 
     let inner_field = Name::create("inner")?;
     let delay_field = Name::create("delay")?;
 
-    let outer_struct = lib.declare_universal_struct("universal_outer_struct")?;
+    let declaration = lib.declare_universal_struct("universal_outer_struct")?;
     let outer_struct = lib
-        .define_universal_struct(outer_struct)?
+        .define_universal_struct(declaration.clone())?
         .doc("Simple universal struct with an inner structure")?
         .add(inner_field.clone(), inner_struct, "An inner structure")?
         .add(
@@ -84,11 +87,11 @@ fn define_outer_struct(lib: &mut LibraryBuilder) -> BackTraced<UniversalStructHa
         // -- end constructor --
         .build()?;
 
-    Ok(outer_struct)
+    Ok((declaration, outer_struct))
 }
 
 pub fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
-    let handle = define_outer_struct(lib)?;
+    let (declaration, handle) = define_outer_struct(lib)?;
 
     let interface = lib
         .define_interface("universal_interface", "Interface that uses universal types")?
@@ -114,11 +117,19 @@ pub fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
         .returns(handle, "return value")?
         .build_static("invoke")?;
 
+    let get_inner_value = lib
+        .define_function("universal_outer_struct_get_inner_value")?
+        .param("value", declaration, "struct passed by reference")?
+        .returns(Primitive::S32, "value of the inner structure")?
+        .doc("Get the value of the inner structure")?
+        .build_static("get_inner_value")?;
+
     let echo_name_collision = define_name_collision(lib)?;
 
     lib.define_static_class("universal_interface_tests")?
         .doc("test methods for universal interface")?
         .static_method(invoke)?
+        .static_method(get_inner_value)?
         .static_method(echo_name_collision)?
         .build()?;
 

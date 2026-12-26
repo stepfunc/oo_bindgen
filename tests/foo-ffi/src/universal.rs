@@ -5,6 +5,12 @@ pub(crate) fn invoke_universal_interface(
     callback.on_value(value).unwrap()
 }
 
+pub(crate) fn universal_outer_struct_get_inner_value(
+    value: Option<&crate::ffi::UniversalOuterStruct>,
+) -> i32 {
+    value.unwrap().inner.value
+}
+
 pub(crate) fn echo_name_collision(
     env: crate::ffi::NameCollision,
     listener: crate::ffi::NameCollisionListener,

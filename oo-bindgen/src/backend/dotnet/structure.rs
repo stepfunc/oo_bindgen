@@ -258,14 +258,10 @@ where
         "internal static IntPtr ToNativeRef({struct_name} self)"
     ))?;
     blocked(f, |f| {
-        f.writeln("var handle = IntPtr.Zero;")?;
-        f.writeln("if (self != null)")?;
-        blocked(f, |f| {
-            f.writeln("var nativeStruct = ToNative(self);")?;
-            f.writeln("handle = Marshal.AllocHGlobal(Marshal.SizeOf(nativeStruct));")?;
-            f.writeln("Marshal.StructureToPtr(nativeStruct, handle, false);")?;
-            f.writeln("nativeStruct.Dispose();")
-        })?;
+        f.writeln("var nativeStruct = ToNative(self);")?;
+        f.writeln("var handle = Marshal.AllocHGlobal(Marshal.SizeOf(nativeStruct));")?;
+        f.writeln("Marshal.StructureToPtr(nativeStruct, handle, false);")?;
+        f.writeln("nativeStruct.Dispose();")?;
         f.writeln("return handle;")
     })?;
 

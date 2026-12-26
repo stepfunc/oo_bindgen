@@ -48,22 +48,22 @@ pub(crate) fn generate(
             f.newline()?;
 
             if let Some(constructor) = &class.constructor {
-                generate_constructor(f, &classname, constructor)?;
+                generate_constructor(f, &classname, constructor, lib)?;
                 f.newline()?;
             }
 
             for method in &class.methods {
-                generate_method(f, method)?;
+                generate_method(f, method, lib)?;
                 f.newline()?;
             }
 
             for method in &class.future_methods {
-                generate_async_method(f, method)?;
+                generate_async_method(f, method, lib)?;
                 f.newline()?;
             }
 
             for method in &class.static_methods {
-                generate_static_method(f, method)?;
+                generate_static_method(f, method, lib)?;
                 f.newline()?;
             }
 
@@ -93,7 +93,7 @@ pub(crate) fn generate_static(
 
         blocked(f, |f| {
             for method in &class.static_methods {
-                generate_static_method(f, method)?;
+                generate_static_method(f, method, lib)?;
                 f.newline()?;
             }
 
@@ -106,6 +106,7 @@ fn generate_constructor(
     f: &mut dyn Printer,
     classname: &str,
     constructor: &ClassConstructor<Validated>,
+    lib: &Library,
 ) -> FormattingResult<()> {
     documentation(f, |f| {
         // Print top-level documentation
@@ -149,7 +150,7 @@ fn generate_constructor(
     f.write(")")?;
 
     blocked(f, |f| {
-        call_native_function(f, &constructor.function, "this.self = ", None, true)
+        call_native_function(f, &constructor.function, "this.self = ", None, true, lib)
     })
 }
 
@@ -194,7 +195,11 @@ fn generate_native_handle(
     })
 }
 
-fn generate_method(f: &mut dyn Printer, method: &Method<Validated>) -> FormattingResult<()> {
+fn generate_method(
+    f: &mut dyn Printer,
+    method: &Method<Validated>,
+    lib: &Library,
+) -> FormattingResult<()> {
     documentation(f, |f| {
         // Print top-level documentation
         xmldoc_print(f, &method.native_function.doc)?;
@@ -255,6 +260,7 @@ fn generate_method(f: &mut dyn Printer, method: &Method<Validated>) -> Formattin
             "return ",
             Some("this".to_string()),
             false,
+            lib,
         )
     })
 }
@@ -262,6 +268,7 @@ fn generate_method(f: &mut dyn Printer, method: &Method<Validated>) -> Formattin
 fn generate_static_method(
     f: &mut dyn Printer,
     method: &StaticMethod<Validated>,
+    lib: &Library,
 ) -> FormattingResult<()> {
     documentation(f, |f| {
         // Print top-level documentation
@@ -316,13 +323,14 @@ fn generate_static_method(
     f.write(")")?;
 
     blocked(f, |f| {
-        call_native_function(f, &method.native_function, "return ", None, false)
+        call_native_function(f, &method.native_function, "return ", None, false, lib)
     })
 }
 
 fn generate_async_method(
     f: &mut dyn Printer,
     method: &FutureMethod<Validated>,
+    lib: &Library,
 ) -> FormattingResult<()> {
     let callback_success_type = method.future.value_type.get_dotnet_type();
 
@@ -407,6 +415,7 @@ fn generate_async_method(
             "return ",
             Some("this".to_string()),
             false,
+            lib,
         )?;
         f.writeln(&format!("return {tcs_var_name}.Task;"))
     })

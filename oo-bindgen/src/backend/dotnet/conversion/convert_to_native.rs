@@ -15,7 +15,8 @@ pub(crate) trait ConvertToNative {
 /// The order in which the arguments of a call, or the fields of a struct, are converted
 ///
 /// Converting an interface allocates a `GCHandle` that only native code frees, so it leaks if a later
-/// conversion throws, for example for a null argument. Creating the handle itself doesn't throw.
+/// conversion throws, for example a collection whose enumerator throws. Creating the handle itself
+/// doesn't throw.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum ConversionOrder {
     /// holds no interface

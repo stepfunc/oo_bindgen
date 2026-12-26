@@ -174,8 +174,8 @@ namespace foo.Tests
         [Fact]
         public void CallbackReturningDefinedEnumReturnsIt()
         {
-            // the bit of GetEnum and those of the 10 fields of the struct, which all differ from their fallback
-            Assert.Equal(1u << 9 | 0x3FFu << 13, FallbackChecker.Check(new DefinedFallbackValues()));
+            // the bit of GetEnum and those of the struct, whose fields all differ from their fallback but the nested one
+            Assert.Equal(1u << 9 | 0x1FFu << 14, FallbackChecker.Check(new DefinedFallbackValues()));
         }
 }
 }

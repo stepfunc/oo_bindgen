@@ -319,21 +319,15 @@ impl ConvertToNative for UniversalOr<FunctionArgStructField> {
     }
 }
 
+/// A struct passed by reference is converted like one passed by value. The native function takes a
+/// pointer to the converted struct, which is freed after the call
 impl ConvertToNative for StructDeclarationHandle {
     fn convert_to_native(&self, from: &str) -> Option<String> {
-        Some(format!(
-            "{}Native.ToNativeRef({})",
-            self.name.camel_case(),
-            from
-        ))
+        Some(format!("{}Native.ToNative({from})", self.name.camel_case()))
     }
 
     fn cleanup_native(&self, from: &str) -> Option<String> {
-        Some(format!(
-            "{}Native.NativeRefCleanup({});",
-            self.name.camel_case(),
-            from
-        ))
+        Some(format!("{from}.Dispose();"))
     }
 }
 

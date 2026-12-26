@@ -337,7 +337,8 @@ impl TypeInfo for FunctionArgument {
             FunctionArgument::String(x) => x.get_native_type(),
             FunctionArgument::Collection(x) => x.get_native_type(),
             FunctionArgument::Struct(x) => x.get_native_type(),
-            FunctionArgument::StructRef(x) => x.inner.get_native_type(),
+            // the converted struct, which `NativeFunctions` takes by reference
+            FunctionArgument::StructRef(x) => format!("{}Native", x.inner.name.camel_case()),
             FunctionArgument::ClassRef(x) => native_handle_type(x),
             FunctionArgument::Interface(x) => x.get_native_type(),
         }

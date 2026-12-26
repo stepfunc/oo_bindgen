@@ -1,6 +1,6 @@
 use oo_bindgen::model::*;
 
-pub fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
+pub fn define(lib: &mut LibraryBuilder, names: UniversalStructHandle) -> BackTraced<()> {
     // Declare the class
     let string_class = lib.declare_class("string_class")?;
 
@@ -33,6 +33,40 @@ pub fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
         .method(echo)?
         .static_method(string_length)?
         .doc("StringClass")?
+        .build()?;
+
+    define_titled_names(lib, names)
+}
+
+/// Functions that take a struct with strings, one of them in a nested struct, by reference
+fn define_titled_names(lib: &mut LibraryBuilder, names: UniversalStructHandle) -> BackTraced<()> {
+    let declaration = lib.declare_universal_struct("titled_names")?;
+    lib.define_universal_struct(declaration.clone())?
+        .doc("Names with a title")?
+        .add("title", StringType, "somebody's title")?
+        .add("names", names, "somebody's names")?
+        .end_fields()?
+        .add_full_initializer("init")?
+        .build()?;
+
+    let get_title = lib
+        .define_function("titled_names_get_title")?
+        .param("value", declaration.clone(), "struct passed by reference")?
+        .returns(StringType, "title")?
+        .doc("Get the title")?
+        .build_static("get_title")?;
+
+    let get_last_name = lib
+        .define_function("titled_names_get_last_name")?
+        .param("value", declaration, "struct passed by reference")?
+        .returns(StringType, "last name")?
+        .doc("Get the last name, which is in the nested struct")?
+        .build_static("get_last_name")?;
+
+    lib.define_static_class("titled_names_helpers")?
+        .static_method(get_title)?
+        .static_method(get_last_name)?
+        .doc("Functions that take {struct:titled_names} by reference")?
         .build()?;
 
     Ok(())

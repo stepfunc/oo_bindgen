@@ -115,6 +115,9 @@ impl<'a> NativeFunction<'a> {
             .map(|param| {
                 let native_type = if is_destructor {
                     INT_PTR_STRING.to_string()
+                } else if let FunctionArgument::StructRef(_) = &param.arg_type {
+                    // passes a pointer to the caller's struct
+                    format!("in {}", param.arg_type.get_native_type())
                 } else {
                     param.arg_type.get_native_type()
                 };

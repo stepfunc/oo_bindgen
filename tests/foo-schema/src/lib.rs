@@ -69,7 +69,7 @@ pub fn build_lib() -> BackTraced<Library> {
     class::define(&mut builder)?;
     duration::define(&mut builder)?;
     enums::define(&mut builder)?;
-    error::define(&mut builder, names, callback.clone())?;
+    error::define(&mut builder, names.clone(), callback.clone())?;
     fallback::define(&mut builder)?;
     integer::define(&mut builder)?;
     interface_defaults::define(&mut builder)?;
@@ -77,7 +77,7 @@ pub fn build_lib() -> BackTraced<Library> {
     opaque_struct::define(&mut builder)?;
     primitive_iterator::define(&mut builder)?;
     primitive_pointer::define(&mut builder)?;
-    strings::define(&mut builder)?;
+    strings::define(&mut builder, names)?;
     lifetime::define(&mut builder)?;
     collection::define(&mut builder, callback)?;
     universal_struct::define(&mut builder)?;

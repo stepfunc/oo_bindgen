@@ -32,3 +32,11 @@ pub unsafe fn string_class_echo(string_class: *mut StringClass, value: &CStr) ->
 pub unsafe fn string_length(value: &CStr) -> u32 {
     value.to_string_lossy().len() as u32
 }
+
+pub(crate) fn titled_names_get_title(value: Option<&crate::ffi::TitledNames>) -> &CStr {
+    value.unwrap().title()
+}
+
+pub(crate) fn titled_names_get_last_name(value: Option<&crate::ffi::TitledNames>) -> &CStr {
+    value.unwrap().names.last_name()
+}

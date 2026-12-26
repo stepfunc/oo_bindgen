@@ -32,6 +32,8 @@
 * :shield: `add_null_error` on an error type adds the error for a null argument. The C function returns it, before doing anything else, if a string, a string in a struct passed by value or the output pointer is null, where it previously crashed. A schema that adds its null error with `add_error` keeps the old behavior. See [#185](https://github.com/stepfunc/oo_bindgen/issues/185).
 * :shield: A C++ function throws `std::invalid_argument` if a callback interface passed by `unique_ptr`, including one in a struct, is null or was moved from. The library previously accepted it and called into a null object later. See [#185](https://github.com/stepfunc/oo_bindgen/issues/185).
 * :beetle: A C# call converts its callbacks last, so they no longer leak if another argument, such as a class or a string, is null. See [#159](https://github.com/stepfunc/oo_bindgen/issues/159).
+* :bell: An asynchronous Java method returns `CompletableFuture` instead of `CompletionStage`, so a caller can use `get()` or `join()` without `toCompletableFuture()`. Cancelling it doesn't stop the operation, as before.
+* :shield: A Java future completes on its default executor, normally the common pool, instead of on the library's thread, where a slow or blocking continuation held up the library. See [#69](https://github.com/stepfunc/oo_bindgen/issues/69).
 
 ### 0.8.9 ###
 * :beetle: The generated CMake package no longer sets `CMAKE_CXX_STANDARD` to 11 in the project that finds it, which lowered the C++ standard of the project's own targets. It still requires C++14 for targets that link the library.

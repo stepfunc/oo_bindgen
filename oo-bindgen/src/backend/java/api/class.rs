@@ -343,7 +343,7 @@ fn generate_async_method(
         f.writeln("<p>")?;
         indented(f, |f| {
             f.writeln(&format!(
-                "The returned stage may fail exceptionally with {{@link {}}}",
+                "The returned future may fail exceptionally with {{@link {}}}. Cancelling or completing it doesn't stop the operation.",
                 method
                     .future
                     .error_type
@@ -361,7 +361,7 @@ fn generate_async_method(
         }
 
         // Print return value
-        f.writeln("@return {@link java.util.concurrent.CompletionStage} containing: ")?;
+        f.writeln("@return {@link java.util.concurrent.CompletableFuture} containing: ")?;
         docstring_print(f, &method.future.value_type_doc)?;
 
         // Print exception
@@ -377,8 +377,7 @@ fn generate_async_method(
     })?;
 
     f.writeln(&format!(
-        "public java.util.concurrent.CompletionStage<{}> {}(",
-        value_type,
+        "public {future_type} {}(",
         method.name.mixed_case()
     ))?;
     f.write(
@@ -419,6 +418,9 @@ fn future_adapter_name(method: &FutureMethod<Validated>) -> String {
 
 /// Completes a future from the callback of a native request. It's created in a static method, so
 /// that a pending request doesn't keep the instance it was made on reachable.
+///
+/// The future completes on its default executor. Completing it on the thread of the callback would
+/// run what the caller chained to it there, and block native code for as long as that takes.
 fn generate_future_adapter(
     f: &mut dyn Printer,
     method: &FutureMethod<Validated>,
@@ -440,7 +442,7 @@ fn generate_future_adapter(
                 settings.future.success_callback_method_name.mixed_case(),
                 value_type
             ))?;
-            blocked(f, |f| f.writeln("_future.complete(value);"))?;
+            blocked(f, |f| f.writeln("_future.completeAsync(() -> value);"))?;
 
             f.newline()?;
             f.writeln(&format!(
@@ -450,7 +452,7 @@ fn generate_future_adapter(
             ))?;
             blocked(f, |f| {
                 f.writeln(&format!(
-                    "_future.completeExceptionally(new {}(error));",
+                    "_future.defaultExecutor().execute(() -> _future.completeExceptionally(new {}(error)));",
                     method.future.error_type.exception_name.camel_case()
                 ))
             })?;

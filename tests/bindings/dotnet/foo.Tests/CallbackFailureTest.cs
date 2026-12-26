@@ -142,5 +142,39 @@ namespace foo.Tests
             // and in a struct
             Assert.Equal(0u, FallbackChecker.Check(new FailingFallbackValues()));
         }
+
+        // returns enum values that aren't defined, and fails the other callbacks
+        class UndefinedFallbackValues : FailingFallbackValues, IFallbackValues
+        {
+            public new FallbackEnum GetEnum() { return (FallbackEnum)7; }
+
+            public new FallbackStruct GetStruct()
+            {
+                var value = new FallbackStruct();
+                value.Choice = (FallbackEnum)7;
+                return value;
+            }
+        }
+
+        // catches an undefined enum value, alone or in a struct, that reaches native code, which
+        // aborts the test process when it converts the one that's alone
+        [Fact]
+        public void CallbackReturningUndefinedEnumReturnsItsFallback()
+        {
+            Assert.Equal(0u, FallbackChecker.Check(new UndefinedFallbackValues()));
+        }
+
+        class DefinedFallbackValues : FailingFallbackValues, IFallbackValues
+        {
+            public new FallbackEnum GetEnum() { return FallbackEnum.Zero; }
+        }
+
+        // catches a check that refuses a defined value
+        [Fact]
+        public void CallbackReturningDefinedEnumReturnsIt()
+        {
+            // the bit of GetEnum, which is the only one that differs from its fallback
+            Assert.Equal(1u << 9, FallbackChecker.Check(new DefinedFallbackValues()));
+        }
 }
 }

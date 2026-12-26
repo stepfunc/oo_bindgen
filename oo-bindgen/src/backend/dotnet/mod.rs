@@ -20,6 +20,10 @@ mod wrappers;
 
 pub(crate) const NATIVE_FUNCTIONS_CLASSNAME: &str = "NativeFunctions";
 
+/// The class whose `ThrowIfUndefined` has an overload for each enum. No schema name can contain
+/// "oo_bindgen"
+pub(crate) const ENUM_CHECK_CLASSNAME: &str = "OoBindgenEnumCheck";
+
 /// Map from Rust platform to a .NET platform string
 ///
 /// Packages not in this map will cause an error
@@ -325,6 +329,36 @@ fn generate_enum(
                 ))?;
             }
             Ok(())
+        })?;
+        f.newline()?;
+        generate_enum_check(f, native_enum)
+    })
+}
+
+/// C# can cast any integer to an enum, but the native library panics on a value that isn't a
+/// variant, which ends the process
+fn generate_enum_check(
+    f: &mut dyn Printer,
+    native_enum: &Handle<Enum<Validated>>,
+) -> FormattingResult<()> {
+    let enum_name = native_enum.name.camel_case();
+    f.writeln(&format!(
+        "internal static partial class {ENUM_CHECK_CLASSNAME}"
+    ))?;
+    blocked(f, |f| {
+        f.writeln(&format!("internal static void ThrowIfUndefined({enum_name} value, [global::System.Runtime.CompilerServices.CallerArgumentExpression(\"value\")] string? name = null)"))?;
+        blocked(f, |f| {
+            f.writeln("switch (value)")?;
+            blocked(f, |f| {
+                for variant in &native_enum.variants {
+                    f.writeln(&format!("case {enum_name}.{}:", variant.name.camel_case()))?;
+                }
+                indented(f, |f| f.writeln("return;"))?;
+                f.writeln("default:")?;
+                indented(f, |f| {
+                    f.writeln(&format!("throw new global::System.ArgumentOutOfRangeException(name, value, \"Undefined value for enum '{enum_name}'\");"))
+                })
+            })
         })
     })
 }

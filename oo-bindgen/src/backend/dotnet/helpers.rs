@@ -41,7 +41,9 @@ pub(crate) fn generate_collection_helpers(
                 blocked(f, |f| {
                     f.writeln("foreach (var item in value)")?;
                     blocked(f, |f| {
-                        write_null_checks(f, &coll.item_type, "item", lib)?;
+                        for check in coll.item_type.checks("item", lib) {
+                            f.writeln(&check)?;
+                        }
 
                         let conversion = coll
                             .item_type
@@ -149,27 +151,10 @@ pub(crate) fn generate_iterator_helpers(
     })
 }
 
-/// Throw `ArgumentNullException` if a value to convert, or a reference inside it, is null
+/// Check the arguments, convert them, call the native function and convert its result
 ///
-/// The exception takes its parameter name from the expression, such as `config.Password`.
-fn write_null_checks(
-    f: &mut dyn Printer,
-    value_type: &FunctionArgument,
-    name: &str,
-    lib: &Library,
-) -> FormattingResult<()> {
-    for value in value_type.nullable_values(name, lib) {
-        f.writeln(&format!(
-            "global::System.ArgumentNullException.ThrowIfNull({value});"
-        ))?;
-    }
-    Ok(())
-}
-
-/// Check the arguments for null, convert them, call the native function and convert its result
-///
-/// Every check comes before the first conversion, so a null argument never leaves anything
-/// allocated.
+/// Every check comes before the first conversion, so an argument that fails one never leaves
+/// anything allocated.
 pub(crate) fn call_native_function(
     f: &mut dyn Printer,
     method: &Function<Validated>,
@@ -181,7 +166,9 @@ pub(crate) fn call_native_function(
     // `this` is never null
     let num_self = usize::from(first_param_is_self.is_some());
     for param in method.arguments.iter().skip(num_self) {
-        write_null_checks(f, &param.arg_type, &param.name.mixed_case(), lib)?;
+        for check in param.arg_type.checks(&param.name.mixed_case(), lib) {
+            f.writeln(&check)?;
+        }
     }
 
     let has_cleanup = method
@@ -331,6 +318,7 @@ pub(crate) fn call_dotnet_function(
     f: &mut dyn Printer,
     method: &CallbackFunction<Validated>,
     return_destination: &str,
+    lib: &Library,
 ) -> FormattingResult<()> {
     // Adopt owned class arguments before converting the others, so their handles free them if a
     // later conversion throws. Class pointers inside struct or iterator arguments aren't covered
@@ -349,14 +337,11 @@ pub(crate) fn call_dotnet_function(
     // Call the .NET function
     f.newline()?;
     let method_name = method.name.camel_case();
-    if let Some(return_type) = &method.return_type.get_value() {
-        if return_type.convert_to_native("_result").is_some() {
-            f.write(&format!("var _result = _impl.{method_name}("))?;
-        } else {
-            f.write(&format!("{return_destination}_impl.{method_name}("))?;
-        }
-    } else {
+    if method.return_type.is_none() {
         f.write(&format!("_impl.{method_name}("))?;
+    } else {
+        // two underscores, so an argument named `result` can't collide with it
+        f.write(&format!("var __result = _impl.{method_name}("))?;
     }
 
     f.write(
@@ -369,11 +354,15 @@ pub(crate) fn call_dotnet_function(
     )?;
     f.write(");")?;
 
-    // Convert the result (if required)
-    if let Some(return_type) = &method.return_type.get_value() {
-        if let Some(conversion) = return_type.convert_to_native("_result") {
-            f.writeln(&format!("{return_destination}{conversion};"))?;
+    // Check and convert the result. A check that fails is handled like a callback that throws
+    if let Some(return_type) = method.return_type.get_value() {
+        for check in return_type.checks("__result", lib) {
+            f.writeln(&check)?;
         }
+        let conversion = return_type
+            .convert_to_native("__result")
+            .unwrap_or_else(|| "__result".to_string());
+        f.writeln(&format!("{return_destination}{conversion};"))?;
     }
 
     Ok(())

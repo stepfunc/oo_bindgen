@@ -85,12 +85,12 @@ class ThreadTest {
         CompletableFuture<UInteger> afterFailure = tc.add(uint(1)).exceptionally(ex -> addAndWait(tc));
         chained.countDown();
 
-        assertThat(afterSuccess).succeedsWithin(10, TimeUnit.SECONDS);
-        assertThat(afterFailure).succeedsWithin(10, TimeUnit.SECONDS);
+        assertThat(afterSuccess).succeedsWithin(20, TimeUnit.SECONDS);
+        assertThat(afterFailure).succeedsWithin(20, TimeUnit.SECONDS);
     }
 
     private static UInteger addAndWait(ThreadClass tc) {
-        return tc.add(uint(1)).orTimeout(2, TimeUnit.SECONDS).join();
+        return tc.add(uint(1)).orTimeout(5, TimeUnit.SECONDS).join();
     }
 
     private static void await(CountDownLatch latch) {

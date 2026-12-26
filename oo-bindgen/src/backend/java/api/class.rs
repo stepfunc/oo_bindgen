@@ -343,7 +343,7 @@ fn generate_async_method(
         f.writeln("<p>")?;
         indented(f, |f| {
             f.writeln(&format!(
-                "The returned future may fail exceptionally with {{@link {}}}. Cancelling or completing it doesn't stop the operation.",
+                "The returned future may fail exceptionally with {{@link {}}}. It completes on its default executor, normally the common pool. Cancelling or completing it doesn't stop the operation.",
                 method
                     .future
                     .error_type

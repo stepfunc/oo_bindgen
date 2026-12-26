@@ -284,6 +284,11 @@ pub trait StructFieldType: Clone + Sized + InitializerValidator {
     /// true if a constructor argument has the same type for both fields in C++, C# or Java
     fn is_same_argument_type(&self, other: &Self) -> bool;
 
+    /// true if the field is a callback interface, or a struct that holds one at any depth
+    fn holds_interface(&self) -> bool {
+        false
+    }
+
     /// convert a structure to a StructType
     fn create_struct_type(v: Handle<Struct<Self, Unvalidated>>) -> StructType<Unvalidated>;
 }
@@ -416,6 +421,10 @@ where
 
     pub fn fields(&self) -> impl Iterator<Item = &StructField<F, D>> {
         self.fields.iter()
+    }
+
+    pub(crate) fn holds_interface(&self) -> bool {
+        self.fields().any(|x| x.field_type.holds_interface())
     }
 
     pub fn has_default_initializer(&self) -> bool {

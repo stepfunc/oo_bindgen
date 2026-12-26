@@ -371,6 +371,76 @@ mod tests {
         ));
     }
 
+    /// declare and define a struct with one field, of the type `field`
+    fn argument_struct<T: Into<FunctionArgStructField>>(
+        lib: &mut LibraryBuilder,
+        name: &str,
+        field: T,
+    ) -> FunctionArgStructHandle {
+        let declaration = lib.declare_function_argument_struct(name).unwrap();
+        lib.define_function_argument_struct(declaration)
+            .unwrap()
+            .doc("doc")
+            .unwrap()
+            .add("value", field, "value")
+            .unwrap()
+            .end_fields()
+            .unwrap()
+            .build()
+            .unwrap()
+    }
+
+    /// a struct whose nested struct holds a callback interface
+    fn struct_with_nested_interface(lib: &mut LibraryBuilder) -> FunctionArgStructHandle {
+        let listener = lib
+            .define_interface("listener", "listener")
+            .unwrap()
+            .build_async()
+            .unwrap();
+        let inner = argument_struct(lib, "inner", listener);
+        argument_struct(lib, "outer", inner)
+    }
+
+    fn library_with_function<T: Into<FunctionArgument>>(
+        mut lib: LibraryBuilder,
+        arg: T,
+    ) -> BindResult<Library> {
+        lib.define_function("use_struct")?
+            .param("count", Primitive::U32, "count")?
+            .param("value", arg, "value")?
+            .doc("doc")?
+            .build()?;
+        lib.build()
+    }
+
+    #[test]
+    fn rejects_a_reference_to_a_struct_whose_nested_struct_holds_an_interface() {
+        let mut lib = library();
+        let outer = struct_with_nested_interface(&mut lib);
+        let Err(err) = library_with_function(lib, outer.declaration.clone()) else {
+            panic!("a reference to a struct that holds an interface should be rejected");
+        };
+        assert!(matches!(
+            err.inner,
+            BindingErrorVariant::StructReferenceHoldsInterface { ref function_name, ref struct_name }
+                if function_name == "use_struct" && struct_name == "outer"
+        ));
+    }
+
+    #[test]
+    fn accepts_a_reference_to_a_struct_that_holds_no_interface() {
+        let mut lib = library();
+        let value = argument_struct(&mut lib, "plain", Primitive::U32);
+        library_with_function(lib, value.declaration.clone()).unwrap();
+    }
+
+    #[test]
+    fn accepts_a_struct_that_holds_an_interface_by_value() {
+        let mut lib = library();
+        let outer = struct_with_nested_interface(&mut lib);
+        library_with_function(lib, outer).unwrap();
+    }
+
     #[test]
     fn rejects_a_malformed_doc_reference() {
         let mut lib = library();

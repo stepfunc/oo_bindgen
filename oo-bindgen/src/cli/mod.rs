@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::rc::Rc;
 
-use anyhow::{ensure, Context};
+use anyhow::{Context, ensure};
 
 use crate::backend::*;
 use crate::model::Library;
@@ -106,10 +106,10 @@ fn get_packaging_platforms(
     for entry in fs::read_dir(dir).with_context(read_error)? {
         let entry = entry.with_context(read_error)?;
         let path = entry.path();
-        if path.is_dir() {
-            if let Some(p) = Platform::find(&entry.file_name().to_string_lossy()) {
-                platforms.add(p.clone(), entry.path());
-            }
+        if path.is_dir()
+            && let Some(p) = Platform::find(&entry.file_name().to_string_lossy())
+        {
+            platforms.add(p.clone(), entry.path());
         }
     }
 

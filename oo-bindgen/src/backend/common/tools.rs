@@ -3,7 +3,7 @@ use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use anyhow::{ensure, Context};
+use anyhow::{Context, ensure};
 
 use crate::backend::FormattingResult;
 

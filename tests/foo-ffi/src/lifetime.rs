@@ -12,7 +12,7 @@ pub unsafe fn inner_byte_iterator_next(
         return None;
     }
 
-    let it = &mut *it;
+    let it = unsafe { &mut *it };
 
     match it.values {
         [] => None,
@@ -36,11 +36,11 @@ pub unsafe fn chunk_iterator_next(
     if it.is_null() {
         return None;
     }
-    let it = &mut (*it);
+    let it = unsafe { &mut *it };
     match it.bytes.get(..it.chunk_size) {
         None => None,
         Some(chunk) => {
-            (*it.item.iter).values = chunk;
+            unsafe { (*it.item.iter).values = chunk };
             it.bytes = it.bytes.get(it.chunk_size..).unwrap_or_default();
             Some(&it.item)
         }

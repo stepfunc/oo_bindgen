@@ -1,9 +1,9 @@
-use crate::backend::{logged, PlatformLocations};
+use crate::backend::{PlatformLocations, logged};
 
 use std::path::PathBuf;
 use std::process::Command;
 
-use crate::cli::{run_command, BindingBuilder, BindingBuilderSettings};
+use crate::cli::{BindingBuilder, BindingBuilderSettings, run_command};
 
 pub(crate) struct CBindingBuilder {
     settings: BindingBuilderSettings,

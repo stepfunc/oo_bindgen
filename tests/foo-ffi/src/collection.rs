@@ -44,12 +44,12 @@ pub unsafe fn string_collection_create() -> *mut StringCollection {
 pub unsafe fn string_collection_destroy(col: *mut StringCollection) {
     LIVE_COLLECTIONS.fetch_sub(1, Ordering::Relaxed);
     if !col.is_null() {
-        drop(Box::from_raw(col));
+        drop(unsafe { Box::from_raw(col) });
     }
 }
 
 pub unsafe fn string_collection_add(col: *mut StringCollection, value: &CStr) {
-    if let Some(col) = col.as_mut() {
+    if let Some(col) = unsafe { col.as_mut() } {
         let value = value.to_owned();
         col.add(value);
     }
@@ -66,7 +66,7 @@ pub unsafe fn string_collection_with_reserve_create(
 pub unsafe fn string_collection_with_reserve_destroy(col: *mut StringCollectionWithReserve) {
     LIVE_COLLECTIONS.fetch_sub(1, Ordering::Relaxed);
     if !col.is_null() {
-        drop(Box::from_raw(col));
+        drop(unsafe { Box::from_raw(col) });
     }
 }
 
@@ -74,14 +74,14 @@ pub unsafe fn string_collection_with_reserve_add(
     col: *mut StringCollectionWithReserve,
     value: &CStr,
 ) {
-    if let Some(col) = col.as_mut() {
+    if let Some(col) = unsafe { col.as_mut() } {
         let value = value.to_owned();
         col.add(value);
     }
 }
 
 pub unsafe fn collection_size(col: *mut StringCollection) -> u32 {
-    if let Some(col) = col.as_ref() {
+    if let Some(col) = unsafe { col.as_ref() } {
         col.values.len() as u32
     } else {
         0
@@ -89,7 +89,7 @@ pub unsafe fn collection_size(col: *mut StringCollection) -> u32 {
 }
 
 pub unsafe fn collection_with_reserve_size(col: *mut StringCollectionWithReserve) -> u32 {
-    if let Some(col) = col.as_ref() {
+    if let Some(col) = unsafe { col.as_ref() } {
         col.values.len() as u32
     } else {
         0
@@ -97,14 +97,14 @@ pub unsafe fn collection_with_reserve_size(col: *mut StringCollectionWithReserve
 }
 
 pub unsafe fn collection_get<'a>(col: *mut StringCollection, idx: u32) -> &'a CStr {
-    if let Some(col) = col.as_ref() {
+    if let Some(col) = unsafe { col.as_ref() } {
         if let Some(value) = col.values.get(idx as usize) {
             value
         } else {
-            CStr::from_ptr(std::ptr::null())
+            unsafe { CStr::from_ptr(std::ptr::null()) }
         }
     } else {
-        CStr::from_ptr(std::ptr::null())
+        unsafe { CStr::from_ptr(std::ptr::null()) }
     }
 }
 
@@ -112,14 +112,14 @@ pub unsafe fn collection_with_reserve_get<'a>(
     col: *mut StringCollectionWithReserve,
     idx: u32,
 ) -> &'a CStr {
-    if let Some(col) = col.as_ref() {
+    if let Some(col) = unsafe { col.as_ref() } {
         if let Some(value) = col.values.get(idx as usize) {
             value
         } else {
-            CStr::from_ptr(std::ptr::null())
+            unsafe { CStr::from_ptr(std::ptr::null()) }
         }
     } else {
-        CStr::from_ptr(std::ptr::null())
+        unsafe { CStr::from_ptr(std::ptr::null()) }
     }
 }
 
@@ -128,7 +128,7 @@ pub unsafe fn collection_total_size(
     first: *mut StringCollection,
     second: *mut StringCollectionWithReserve,
 ) -> u32 {
-    collection_size(first) + collection_with_reserve_size(second)
+    unsafe { collection_size(first) + collection_with_reserve_size(second) }
 }
 
 pub fn live_collections() -> u32 {

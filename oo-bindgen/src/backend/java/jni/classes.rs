@@ -1,6 +1,6 @@
+use crate::backend::java::jni::JniBindgenConfig;
 use crate::backend::java::jni::binding::{Binding, Bindings};
 use crate::backend::java::jni::conversion::SigType;
-use crate::backend::java::jni::JniBindgenConfig;
 use crate::backend::*;
 use crate::model::Library;
 

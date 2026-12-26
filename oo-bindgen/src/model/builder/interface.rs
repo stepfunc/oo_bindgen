@@ -260,7 +260,7 @@ impl<'a> CallbackFunctionBuilder<'a> {
                     interface_name: self.builder.name,
                     callback_name: self.name,
                 }
-                .into())
+                .into());
             }
         };
 
@@ -300,7 +300,7 @@ fn check_returned_struct(callback: &Name, handle: &UniversalStructHandle) -> Bin
                     callback_name: callback.clone(),
                     struct_name: handle.name().clone(),
                 }
-                .into())
+                .into());
             }
             UniversalStructField::Struct(x) => check_returned_struct(callback, x)?,
         }

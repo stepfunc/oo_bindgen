@@ -97,7 +97,7 @@ impl ZeroParameterStructInitializer {
                     name,
                     struct_name: handle.declaration.name().clone(),
                 }
-                .into())
+                .into());
             }
             Some(x) => x.clone(),
         };

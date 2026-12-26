@@ -2,7 +2,7 @@
 name = "oo-bindgen"
 version = "0.8.8"
 authors = ["Step Function I/O LLC <info@stepfunc.io>"]
-edition = "2021"
+edition = "2024"
 license = "MIT OR Apache-2.0"
 description = "DSL-based binding geneator for C, C++, Java, and C#"
 repository = "https://github.com/stepfunc/oo_bindgen/"

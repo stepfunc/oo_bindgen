@@ -22,14 +22,14 @@ pub(crate) fn check_fallback_values(cb: crate::ffi::FallbackValues) -> u32 {
         cb.get_default_u64() == Some(u64::MAX),
         cb.get_default_with_fallback() == Some(false),
         field(|x| x.inner.value == 7),
-        field(|x| x.delay() == std::time::Duration::from_secs(1_000_000_000_000)),
+        field(|x| x.delay() == std::time::Duration::from_secs(9_223_372_036)),
         field(|x| x.nan.is_nan()),
         field(|x| x.neg_inf == f64::NEG_INFINITY),
         field(|x| x.min == i64::MIN),
         field(|x| x.max == u64::MAX),
         s.as_ref().map(|x| x.choice) == Some(nonzero),
         field(|x| x.flag),
-        field(|x| x.millis() == std::time::Duration::from_millis(1_000_000_000_000_000)),
+        field(|x| x.millis() == std::time::Duration::from_millis(9_223_372_036_854)),
         field(|x| x.small == -1),
     ];
     let mut mask = 0;

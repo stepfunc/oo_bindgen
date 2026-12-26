@@ -109,6 +109,13 @@ impl<'a> ClassBuilder<'a> {
             symbol_name: self.declaration.name.clone(),
         })?;
 
+        if self.constructor.is_some() && self.destructor.is_none() {
+            return Err(BindingErrorVariant::ConstructorWithoutDestructor {
+                handle: self.declaration,
+            }
+            .into());
+        }
+
         let handle = Handle::new(Class {
             declaration: self.declaration.clone(),
             constructor: self.constructor,
@@ -165,5 +172,62 @@ impl<'a> StaticClassBuilder<'a> {
             .add_statement(Statement::StaticClassDefinition(handle.clone()))?;
 
         Ok(handle)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::builder::test_support::library;
+
+    #[test]
+    fn rejects_a_constructor_without_a_destructor() {
+        let mut lib = library();
+        let class = lib.declare_class("thing").unwrap();
+        let constructor = lib
+            .define_constructor(class.clone())
+            .unwrap()
+            .doc("doc")
+            .unwrap()
+            .build()
+            .unwrap();
+        let err = lib
+            .define_class(&class)
+            .unwrap()
+            .constructor(constructor)
+            .unwrap()
+            .doc("doc")
+            .unwrap()
+            .build()
+            .unwrap_err();
+        assert!(matches!(
+            err.inner,
+            BindingErrorVariant::ConstructorWithoutDestructor { ref handle }
+                if handle.name == "thing"
+        ));
+    }
+
+    // a borrowed class has neither, and one that only other functions create has a destructor
+    #[test]
+    fn accepts_a_class_without_a_constructor() {
+        let mut lib = library();
+        let borrowed = lib.declare_class("borrowed").unwrap();
+        lib.define_class(&borrowed)
+            .unwrap()
+            .doc("doc")
+            .unwrap()
+            .build()
+            .unwrap();
+
+        let created = lib.declare_class("created").unwrap();
+        let destructor = lib.define_destructor(created.clone(), "doc").unwrap();
+        lib.define_class(&created)
+            .unwrap()
+            .destructor(destructor)
+            .unwrap()
+            .doc("doc")
+            .unwrap()
+            .build()
+            .unwrap();
     }
 }

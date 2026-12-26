@@ -326,6 +326,28 @@ mod tests {
         ));
     }
 
+    /// define a struct with an initializer that defaults a field in milliseconds to `value`
+    fn default_millis(value: Duration) -> BindResult<()> {
+        let millis = BasicType::Duration(DurationType::Milliseconds);
+        two_initializers(
+            &mut library(),
+            vec![("x", millis.into()), ("y", Primitive::U32.into())],
+            ("x", value.into()),
+            ("y", NumberValue::U32(1).into()),
+        )
+    }
+
+    // the longest that std::chrono holds is an i64 of nanoseconds
+    #[test]
+    fn accepts_the_longest_default_duration_and_rejects_the_next() {
+        default_millis(Duration::from_nanos(9_223_372_036_854_775_807)).unwrap();
+        let err = default_millis(Duration::from_nanos(9_223_372_036_854_775_808)).unwrap_err();
+        assert!(matches!(
+            err.inner,
+            BindingErrorVariant::DefaultDurationTooLong { .. }
+        ));
+    }
+
     /// define a struct with two normal initializers, `first` and `second`, that default one field each
     fn two_initializers(
         lib: &mut LibraryBuilder,

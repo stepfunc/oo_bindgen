@@ -151,17 +151,17 @@ fn define_struct(lib: &mut LibraryBuilder, e: EnumHandle) -> BackTraced<Universa
         .begin_initializer(
             "special",
             InitializerType::Static,
-            "values that std::chrono, TimeSpan or a literal can't represent, set in reverse order",
+            "the longest durations, and values that a literal can't represent, set in reverse order",
         )?
         .default(&small, NumberValue::S8(-1))?
-        .default(&millis, Duration::from_millis(1_000_000_000_000_000))?
+        .default(&millis, Duration::from_millis(9_223_372_036_854))?
         .default(&flag, true)?
         .default_variant(&choice, "nonzero")?
         .default(&max, NumberValue::U64(u64::MAX))?
         .default(&min, NumberValue::S64(i64::MIN))?
         .default(&neg_inf, NumberValue::Double(f64::NEG_INFINITY))?
         .default(&nan, NumberValue::Float(f32::NAN))?
-        .default(&delay, Duration::from_secs(1_000_000_000_000))?
+        .default(&delay, Duration::from_secs(9_223_372_036))?
         .default_struct(&inner_field)?
         .end_initializer()?
         .build()?;

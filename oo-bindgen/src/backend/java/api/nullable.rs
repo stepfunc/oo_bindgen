@@ -66,7 +66,6 @@ impl Nullable for FunctionReturnStructField {
     fn is_nullable(&self) -> bool {
         match self {
             FunctionReturnStructField::Basic(x) => x.is_nullable(),
-            FunctionReturnStructField::ClassRef(_) => true,
             FunctionReturnStructField::Iterator(_) => true,
             FunctionReturnStructField::Struct(_) => true,
         }
@@ -109,7 +108,6 @@ impl IsStruct for FunctionReturnStructField {
     fn is_struct(&self) -> bool {
         match self {
             FunctionReturnStructField::Basic(_) => false,
-            FunctionReturnStructField::ClassRef(_) => false,
             FunctionReturnStructField::Iterator(_) => false,
             FunctionReturnStructField::Struct(_) => true,
         }

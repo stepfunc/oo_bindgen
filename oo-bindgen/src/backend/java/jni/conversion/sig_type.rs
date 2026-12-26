@@ -273,7 +273,7 @@ forward_sig_type!(CallbackReturnValue: Basic, Struct);
 
 forward_sig_type!(FunctionArgStructField: Basic, String, Interface, Struct);
 
-forward_sig_type!(FunctionReturnStructField: Basic, ClassRef, Iterator, Struct);
+forward_sig_type!(FunctionReturnStructField: Basic, Iterator, Struct);
 
 forward_sig_type!(CallbackArgStructField: Basic, Iterator, Struct, String);
 

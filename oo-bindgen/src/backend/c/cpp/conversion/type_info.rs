@@ -113,7 +113,6 @@ impl TypeInfo for FunctionReturnStructField {
     fn pass_by(&self) -> PassBy {
         match self {
             FunctionReturnStructField::Basic(x) => x.pass_by(),
-            FunctionReturnStructField::ClassRef(x) => x.pass_by(),
             FunctionReturnStructField::Iterator(x) => x.pass_by(),
             FunctionReturnStructField::Struct(x) => x.pass_by(),
         }

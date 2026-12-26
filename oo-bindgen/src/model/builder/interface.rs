@@ -192,6 +192,9 @@ impl<'a> CallbackFunctionBuilder<'a> {
         let Some(return_type) = default.get_callback_return_value() else {
             return self.returns_nothing_by_default();
         };
+        if let DefaultCallbackReturnValue::Basic(BasicValue::Duration(x)) = default {
+            check_default_duration(x.into())?;
+        }
         // first, try to set the return type to ensure it hasn't previously been set
         let mut ret = self.returns(return_type, d)?;
         ret.default_implementation = Some(default);
@@ -450,6 +453,32 @@ mod tests {
             interface.callbacks[0].fallback,
             DefaultCallbackReturnValue::Basic(BasicValue::Primitive(PrimitiveValue::U32(42)))
         ));
+    }
+
+    // the longest that std::chrono holds in nanoseconds
+    #[test]
+    fn accepts_the_longest_default_duration_and_rejects_longer_ones() {
+        for longest in [
+            DurationValue::Seconds(9_223_372_036),
+            DurationValue::Milliseconds(9_223_372_036_854),
+        ] {
+            begin_callback(&mut library())
+                .returns_with_default(longest, "value")
+                .unwrap();
+        }
+        for too_long in [
+            DurationValue::Seconds(9_223_372_037),
+            DurationValue::Milliseconds(9_223_372_036_855),
+        ] {
+            let err = begin_callback(&mut library())
+                .returns_with_default(too_long, "value")
+                .err()
+                .unwrap();
+            assert!(matches!(
+                err.inner,
+                BindingErrorVariant::DefaultDurationTooLong { value, .. } if value == too_long.into()
+            ));
+        }
     }
 
     fn struct_with_string(lib: &mut LibraryBuilder) -> UniversalStructHandle {

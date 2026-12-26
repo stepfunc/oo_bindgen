@@ -384,6 +384,21 @@ mod tests {
     }
 
     #[test]
+    fn accepts_constructors_whose_first_arguments_have_the_same_type() {
+        two_initializers(
+            &mut library(),
+            vec![
+                ("x", Primitive::U32.into()),
+                ("y", Primitive::Bool.into()),
+                ("z", Primitive::U32.into()),
+            ],
+            ("y", true.into()),
+            ("z", NumberValue::U32(2).into()),
+        )
+        .unwrap();
+    }
+
+    #[test]
     fn accepts_constructors_that_take_the_same_types_in_another_order() {
         two_initializers(
             &mut library(),

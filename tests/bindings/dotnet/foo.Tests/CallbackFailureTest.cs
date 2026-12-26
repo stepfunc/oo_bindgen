@@ -167,14 +167,15 @@ namespace foo.Tests
         class DefinedFallbackValues : FailingFallbackValues, IFallbackValues
         {
             public new FallbackEnum GetEnum() { return FallbackEnum.Zero; }
+            public new FallbackStruct GetStruct() { return new FallbackStruct(); }
         }
 
-        // catches a check that refuses a defined value
+        // catches a check that refuses a defined value, alone or in a struct
         [Fact]
         public void CallbackReturningDefinedEnumReturnsIt()
         {
-            // the bit of GetEnum, which is the only one that differs from its fallback
-            Assert.Equal(1u << 9, FallbackChecker.Check(new DefinedFallbackValues()));
+            // the bit of GetEnum and those of the 10 fields of the struct, which all differ from their fallback
+            Assert.Equal(1u << 9 | 0x3FFu << 13, FallbackChecker.Check(new DefinedFallbackValues()));
         }
 }
 }

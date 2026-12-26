@@ -99,5 +99,16 @@ namespace foo.Tests
             Assert.Equal("key.pem", y.PrivateKey);
             Assert.Equal("", y.Password);
         }
+
+        // catches the strings of a struct passed by reference, or of a struct inside it, being freed
+        // before native code reads them
+        [Fact]
+        public void StringsOutliveCallByReferenceTest()
+        {
+            var value = new TitledNames("Captain", new Names("John", "Smith"));
+
+            Assert.Equal("Captain", TitledNamesHelpers.GetTitle(value));
+            Assert.Equal("Smith", TitledNamesHelpers.GetLastName(value));
+        }
     }
 }

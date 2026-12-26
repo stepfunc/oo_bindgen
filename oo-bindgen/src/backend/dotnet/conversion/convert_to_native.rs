@@ -15,7 +15,8 @@ pub(crate) trait ConvertToNative {
 /// The order in which the arguments of a call, or the fields of a struct, are converted
 ///
 /// Converting an interface allocates a `GCHandle` that only native code frees, so it leaks if a later
-/// conversion throws, for example for a null argument. Creating the handle itself doesn't throw.
+/// conversion throws, for example a collection whose enumerator throws. Creating the handle itself
+/// doesn't throw.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum ConversionOrder {
     /// holds no interface
@@ -318,21 +319,15 @@ impl ConvertToNative for UniversalOr<FunctionArgStructField> {
     }
 }
 
+/// A struct passed by reference is converted like one passed by value. The native function takes a
+/// pointer to the converted struct, which is freed after the call
 impl ConvertToNative for StructDeclarationHandle {
     fn convert_to_native(&self, from: &str) -> Option<String> {
-        Some(format!(
-            "{}Native.ToNativeRef({})",
-            self.name.camel_case(),
-            from
-        ))
+        Some(format!("{}Native.ToNative({from})", self.name.camel_case()))
     }
 
     fn cleanup_native(&self, from: &str) -> Option<String> {
-        Some(format!(
-            "{}Native.NativeRefCleanup({});",
-            self.name.camel_case(),
-            from
-        ))
+        Some(format!("{from}.Dispose();"))
     }
 }
 

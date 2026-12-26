@@ -253,24 +253,6 @@ where
 
     f.newline()?;
 
-    // Convert from .NET to native reference
-    f.writeln(&format!(
-        "internal static IntPtr ToNativeRef({struct_name} self)"
-    ))?;
-    blocked(f, |f| {
-        f.writeln("var handle = IntPtr.Zero;")?;
-        f.writeln("if (self != null)")?;
-        blocked(f, |f| {
-            f.writeln("var nativeStruct = ToNative(self);")?;
-            f.writeln("handle = Marshal.AllocHGlobal(Marshal.SizeOf(nativeStruct));")?;
-            f.writeln("Marshal.StructureToPtr(nativeStruct, handle, false);")?;
-            f.writeln("nativeStruct.Dispose();")
-        })?;
-        f.writeln("return handle;")
-    })?;
-
-    f.newline()?;
-
     // Finalizer
     f.writeln("internal void Dispose()")?;
     blocked(f, |f| {
@@ -458,16 +440,7 @@ where
                 ))?;
             }
 
-            conversions(f)?;
-
-            f.newline()?;
-
-            // Ref cleanup
-            f.writeln("internal static void NativeRefCleanup(IntPtr native)")?;
-            blocked(f, |f| {
-                f.writeln("if (native != IntPtr.Zero)")?;
-                blocked(f, |f| f.writeln("Marshal.FreeHGlobal(native);"))
-            })
+            conversions(f)
         })
     })
 }

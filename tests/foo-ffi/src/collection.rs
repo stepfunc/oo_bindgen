@@ -1,4 +1,9 @@
 use std::ffi::{CStr, CString};
+use std::sync::atomic::{AtomicU32, Ordering};
+
+/// collections of either type that were created and not destroyed yet, which destroying a null one
+/// puts off balance
+static LIVE_COLLECTIONS: AtomicU32 = AtomicU32::new(0);
 
 pub struct StringCollection {
     values: Vec<CString>,
@@ -31,11 +36,13 @@ impl StringCollectionWithReserve {
 }
 
 pub unsafe fn string_collection_create() -> *mut StringCollection {
+    LIVE_COLLECTIONS.fetch_add(1, Ordering::Relaxed);
     let it = Box::new(StringCollection::new());
     Box::into_raw(it)
 }
 
 pub unsafe fn string_collection_destroy(col: *mut StringCollection) {
+    LIVE_COLLECTIONS.fetch_sub(1, Ordering::Relaxed);
     if !col.is_null() {
         drop(Box::from_raw(col));
     }
@@ -51,11 +58,13 @@ pub unsafe fn string_collection_add(col: *mut StringCollection, value: &CStr) {
 pub unsafe fn string_collection_with_reserve_create(
     reserve: u32,
 ) -> *mut StringCollectionWithReserve {
+    LIVE_COLLECTIONS.fetch_add(1, Ordering::Relaxed);
     let it = Box::new(StringCollectionWithReserve::new(reserve as usize));
     Box::into_raw(it)
 }
 
 pub unsafe fn string_collection_with_reserve_destroy(col: *mut StringCollectionWithReserve) {
+    LIVE_COLLECTIONS.fetch_sub(1, Ordering::Relaxed);
     if !col.is_null() {
         drop(Box::from_raw(col));
     }
@@ -112,4 +121,16 @@ pub unsafe fn collection_with_reserve_get<'a>(
     } else {
         CStr::from_ptr(std::ptr::null())
     }
+}
+
+pub unsafe fn collection_total_size(
+    _callback: crate::ffi::CallbackInterface,
+    first: *mut StringCollection,
+    second: *mut StringCollectionWithReserve,
+) -> u32 {
+    collection_size(first) + collection_with_reserve_size(second)
+}
+
+pub fn live_collections() -> u32 {
+    LIVE_COLLECTIONS.load(Ordering::Relaxed)
 }

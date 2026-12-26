@@ -399,7 +399,7 @@ pub(crate) fn generate(
                             "var _handle = GCHandle.FromIntPtr({ctx_variable_name});"
                         ))?;
                         f.writeln(&format!("var _impl = ({interface_name})_handle.Target!;"))?;
-                        call_dotnet_function(f, cb, "return ")
+                        call_dotnet_function(f, cb, "return ", lib)
                     })?;
                     f.writeln("catch (global::System.Exception _ex)")?;
                     blocked(f, |f| {

@@ -183,6 +183,15 @@ pub(crate) enum BindingErrorVariant {
         struct_name: Name,
     },
     #[error(
+        "Function '{}' can't take struct '{}' by reference, since it holds a callback interface that nothing would release",
+        function_name,
+        struct_name
+    )]
+    StructReferenceHoldsInterface {
+        function_name: Name,
+        struct_name: Name,
+    },
+    #[error(
         "Symbol '{}' is reserved and cannot be used as a callback argument name",
         name
     )]

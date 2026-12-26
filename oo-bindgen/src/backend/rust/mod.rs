@@ -97,7 +97,10 @@ impl<'a> RustCodegen<'a> {
 
         // Write the C struct with private fields (if conversion required)
         f.writeln("#[repr(C)]")?;
-        f.writeln("#[derive(Clone)]")?;
+        // an interface owns its context, which its destructor releases, so a copy would release it twice
+        if !handle.holds_interface() {
+            f.writeln("#[derive(Clone)]")?;
+        }
         f.writeln(&format!("pub struct {struct_name}{c_lifetime}"))?;
 
         blocked(f, |f| {
@@ -435,7 +438,6 @@ impl<'a> RustCodegen<'a> {
         let interface_name = handle.name.to_upper_camel_case();
         // C structure
         f.writeln("#[repr(C)]")?;
-        f.writeln("#[derive(Clone)]")?;
         f.writeln(&format!("pub struct {interface_name}"))?;
         blocked(f, |f| {
             for cb in &handle.callbacks {

@@ -42,6 +42,8 @@
 * :beetle: A schema with two normal initializers that take the same argument types, such as two that each default a different string, is refused when it's built. Both became the same constructor, so the generated C++, C# and Java didn't compile. Durations in milliseconds and in seconds are the same type there.
 * :star: The generated Rust code, for both the C and the Java bindings, compiles without warnings in a crate that uses edition 2024, and still does in edition 2021. The C layer exports its functions with `#[unsafe(no_mangle)]`, which needs Rust 1.82, and the Java layer needs the 1.85 that `jni` 0.22 requires.
 * :bell: Names can't be `gen`, which is a keyword in Rust edition 2024.
+* :shield: The generated Rust struct of a callback interface isn't `Clone` anymore, nor is a struct that holds one. A clone released the callback a second time when it was dropped. Share one with `Arc` instead. See [#144](https://github.com/stepfunc/oo_bindgen/issues/144).
+* :bell: A function can't take a struct that holds a callback interface by reference, since nothing in the native code owns the callback then, and C# never released it. See [#203](https://github.com/stepfunc/oo_bindgen/issues/203).
 * :wrench: `oo-bindgen` uses Rust edition 2024 and needs Rust 1.88 to build.
 
 ### 0.8.9 ###

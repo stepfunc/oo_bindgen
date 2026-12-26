@@ -20,6 +20,14 @@ impl StructFieldType for FunctionArgStructField {
         }
     }
 
+    fn holds_interface(&self) -> bool {
+        match self {
+            Self::Interface(_) => true,
+            Self::Struct(UniversalOr::Specific(x)) => x.holds_interface(),
+            Self::Struct(UniversalOr::Universal(_)) | Self::Basic(_) | Self::String(_) => false,
+        }
+    }
+
     fn create_struct_type(
         v: Handle<Struct<FunctionArgStructField, Unvalidated>>,
     ) -> StructType<Unvalidated> {

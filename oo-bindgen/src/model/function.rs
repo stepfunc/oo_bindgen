@@ -217,6 +217,8 @@ where
 
 impl Function<Unvalidated> {
     pub(crate) fn validate(&self, lib: &LibraryFields) -> BindResult<Handle<Function<Validated>>> {
+        self.check_struct_references(lib)?;
+
         let parameters: BindResult<Vec<Arg<FunctionArgument, Validated>>> =
             self.arguments.iter().map(|x| x.validate(lib)).collect();
 
@@ -233,6 +235,26 @@ impl Function<Unvalidated> {
                 .doc
                 .validate_with_args(&self.name, lib, Some(&arguments))?,
         }))
+    }
+}
+
+impl Function<Unvalidated> {
+    /// Native code only borrows a struct passed by reference, so nothing would release a callback
+    /// interface in it
+    fn check_struct_references(&self, lib: &LibraryFields) -> BindResult<()> {
+        for arg in &self.arguments {
+            if let FunctionArgument::StructRef(x) = &arg.arg_type
+                && let Some(StructType::FunctionArg(x)) = lib.structs.get(&x.inner)
+                && x.holds_interface()
+            {
+                return Err(BindingErrorVariant::StructReferenceHoldsInterface {
+                    function_name: self.name.clone(),
+                    struct_name: x.name().clone(),
+                }
+                .into());
+            }
+        }
+        Ok(())
     }
 }
 

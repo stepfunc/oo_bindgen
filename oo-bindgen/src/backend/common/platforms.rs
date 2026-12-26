@@ -1,5 +1,5 @@
-use platforms::target::OS;
 use platforms::Platform;
+use platforms::target::OS;
 use std::path::PathBuf;
 
 pub(crate) trait PlatformExt {

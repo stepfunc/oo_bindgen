@@ -140,9 +140,10 @@ where
 {
     fn get_dotnet_type(&self) -> String {
         if let Some(cb) = self.get_functional_callback()
-            && cb.functional_transform.enabled() {
-                return full_functor_type(cb);
-            }
+            && cb.functional_transform.enabled()
+        {
+            return full_functor_type(cb);
+        }
 
         format!("I{}", self.name.camel_case())
     }

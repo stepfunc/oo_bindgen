@@ -1,5 +1,5 @@
-use crate::backend::{logged, PlatformLocations};
-use crate::cli::{run_command, BindingBuilder, BindingBuilderSettings};
+use crate::backend::{PlatformLocations, logged};
+use crate::cli::{BindingBuilder, BindingBuilderSettings, run_command};
 
 use std::path::PathBuf;
 use std::process::Command;

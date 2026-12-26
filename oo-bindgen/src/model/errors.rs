@@ -40,9 +40,9 @@ pub(crate) enum BindingErrorVariant {
     #[error("Documentation of '{}' was not defined", symbol_name)]
     DocNotDefined { symbol_name: Name },
     #[error(
-    "Documentation of '{}' contains an argument reference to '{}' which is not valid in this context",
-    symbol_name,
-    ref_name
+        "Documentation of '{}' contains an argument reference to '{}' which is not valid in this context",
+        symbol_name,
+        ref_name
     )]
     DocInvalidArgumentContext {
         symbol_name: String,
@@ -223,7 +223,10 @@ pub(crate) enum BindingErrorVariant {
         field_type: String,
         value: InitializerDefault,
     },
-    #[error("Initializer contains a default struct field but struct '{}' doesn't have a default initializer", struct_name)]
+    #[error(
+        "Initializer contains a default struct field but struct '{}' doesn't have a default initializer",
+        struct_name
+    )]
     StructInitializerStructFieldWithoutDefaultInitializer { struct_name: String },
     #[error("Native struct '{}' already contains field with name '{}'", handle.name, field_name)]
     StructFieldDuplicateName {

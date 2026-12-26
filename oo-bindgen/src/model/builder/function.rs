@@ -67,13 +67,14 @@ impl<'a> FunctionBuilder<'a> {
         // an iterator's next function returns null after the last item; no other function's
         // bindings handle a struct returned by reference
         if self.function_type != FunctionCategory::IteratorNext
-            && let Some(FunctionReturnValue::StructRef(x)) = self.return_type.get_value() {
-                return Err(BindingErrorVariant::FunctionReturnsStructReference {
-                    function_name: self.name,
-                    struct_name: x.untyped().name.clone(),
-                }
-                .into());
+            && let Some(FunctionReturnValue::StructRef(x)) = self.return_type.get_value()
+        {
+            return Err(BindingErrorVariant::FunctionReturnsStructReference {
+                function_name: self.name,
+                struct_name: x.untyped().name.clone(),
             }
+            .into());
+        }
 
         let handle = Handle::new(Function {
             name: self.name,

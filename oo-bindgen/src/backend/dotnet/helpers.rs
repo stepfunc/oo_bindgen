@@ -224,9 +224,10 @@ fn write_conversions(
     for (idx, param) in arguments {
         let mut param_name = param.name.mixed_case();
         if idx == 0
-            && let Some(first_param) = first_param_is_self.clone() {
-                param_name = first_param;
-            }
+            && let Some(first_param) = first_param_is_self.clone()
+        {
+            param_name = first_param;
+        }
 
         let conversion = param
             .arg_type
@@ -282,10 +283,11 @@ fn write_native_call(
     let return_name = if let Some(return_type) = &method.return_type.get_value() {
         let mut return_name = "_result";
         if let Some(conversion) = return_type.convert_to_dotnet("_result")
-            && !is_constructor {
-                f.writeln(&format!("var __result = {conversion};"))?;
-                return_name = "__result";
-            }
+            && !is_constructor
+        {
+            f.writeln(&format!("var __result = {conversion};"))?;
+            return_name = "__result";
+        }
 
         return_name
     } else {

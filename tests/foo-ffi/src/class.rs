@@ -1,5 +1,5 @@
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 // a cleanup thread can destroy instances while a test creates others
 static CONSTRUCTION_COUNTER: AtomicU32 = AtomicU32::new(0);

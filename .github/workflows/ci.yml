@@ -64,16 +64,18 @@ jobs:
         run: CFLAGS="$SANITIZE" CXXFLAGS="$SANITIZE" LDFLAGS="-fsanitize=address,undefined" cargo run --bin foo-bindings -- --c -a ./target/release
   # Build documentation
   documentation:
-    env:
-      DoxygenVersion: 1.13.2
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
-      - name: Install doxygen ${{ env.DoxygenVersion }}
-        run: wget -q https://www.doxygen.nl/files/doxygen-${{ env.DoxygenVersion }}.linux.bin.tar.gz -O- | sudo tar --strip-components=1 -C /usr -xz doxygen-${{ env.DoxygenVersion }}
+      - name: Install doxygen 1.13.2
+        run: |
+          wget -q https://github.com/doxygen/doxygen/releases/download/Release_1_13_2/doxygen-1.13.2.linux.bin.tar.gz -O doxygen.tar.gz
+          echo "f2c0a349403bc5b5ade3f501301e32b49ea31b3182666954bc398452fbc0dd1c  doxygen.tar.gz" | sha256sum -c -
+          sudo tar --strip-components=1 -C /usr -xzf doxygen.tar.gz doxygen-1.13.2
+          rm doxygen.tar.gz
       - name: Build FFI and JNI shared libraries
         run: cargo build --release -p foo-ffi -p foo-ffi-java
       - name: C bindings

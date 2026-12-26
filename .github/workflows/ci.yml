@@ -8,6 +8,10 @@ on:
       - main
   pull_request:
   workflow_dispatch:
+  # release.yml runs this on the tagged commit before publishing
+  workflow_call:
+permissions:
+  contents: read
 jobs:
   # Run the unit tests on Windows, Linux, and MacOS
   test:

@@ -1,0 +1,42 @@
+name: Release
+# Pushing a tag equal to the crate version (e.g. 0.9.0) publishes it to crates.io using trusted
+# publishing: crates.io trusts this workflow, so no API token is stored in the repository
+on:
+  push:
+    tags: ["*"]
+permissions:
+  contents: read
+jobs:
+  # every CI check must pass on the tagged commit
+  ci:
+    uses: ./.github/workflows/ci.yml
+  publish:
+    needs: ci
+    runs-on: ubuntu-latest
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Check the tag matches the crate version
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "oo-bindgen") | .version')
+          if [ "$version" != "$GITHUB_REF_NAME" ]; then
+            echo "tag $GITHUB_REF_NAME doesn't match the crate version $version"
+            exit 1
+          fi
+      - name: Authenticate with crates.io
+        id: auth
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+      - name: Publish
+        run: cargo publish -p oo-bindgen
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}

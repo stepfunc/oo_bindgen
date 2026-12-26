@@ -440,12 +440,7 @@ where
                 for (field, last) in st.fields.iter().with_last() {
                     let value = match con.values.iter().find(|x| x.name == field.name) {
                         None => {
-                            let argument = if field.field_type.is_move_type() {
-                                std_move(field.name.clone())
-                            } else {
-                                field.name.to_string()
-                            };
-                            format!("{}({})", field.name, argument)
+                            format!("{}({})", field.name, transform_field(field))
                         }
                         Some(default) => {
                             format!("{}({})", field.name, get_default_value(&default.value))
@@ -472,7 +467,7 @@ where
                 indented(f, |f| {
                     for (field, last) in st.fields.iter().with_last() {
                         let value = match con.values.iter().find(|x| x.name == field.name) {
-                            None => field.name.to_string(),
+                            None => transform_field(field),
                             Some(iv) => get_default_value(&iv.value),
                         };
                         if last {
@@ -686,6 +681,18 @@ fn transform_arg(arg: &Arg<FunctionArgument, Validated>) -> String {
         std_move(arg.name.clone())
     } else {
         arg.name.to_string()
+    }
+}
+
+/// pass on an argument that holds the value of a field, moving it if its type can't be copied
+fn transform_field<T>(field: &StructField<T, Validated>) -> String
+where
+    T: StructFieldType + TypeInfo,
+{
+    if field.field_type.is_move_type() {
+        std_move(field.name.clone())
+    } else {
+        field.name.to_string()
     }
 }
 
@@ -1010,11 +1017,7 @@ where
             f.writeln(&format!("return {cpp_type}("))?;
             indented(f, |f| {
                 for (field, last) in handle.fields().with_last() {
-                    let value = if field.field_type.is_move_type() {
-                        format!("std::move({})", field.name)
-                    } else {
-                        field.name.to_string()
-                    };
+                    let value = transform_field(field);
 
                     if last {
                         f.writeln(&value)?;

@@ -252,7 +252,7 @@ pub(crate) enum BindingErrorVariant {
     )]
     StructInitializerDuplicateField { struct_name: Name, field_name: Name },
     #[error(
-        "Struct ({}) initializer {} uses the same arguments as initializer {}",
+        "Struct ({}) initializer {} takes the same argument types as initializer {}, so their constructors would be the same",
         struct_name,
         this_initializer,
         other_initializer

@@ -177,6 +177,32 @@ where
         .end_initializer()
     }
 
+    /// Normal initializers are constructors, which are told apart only by their argument types
+    fn has_same_constructor(
+        &self,
+        x: &Initializer<Unvalidated>,
+        y: &Initializer<Unvalidated>,
+    ) -> bool {
+        let x_types = self.argument_types(x);
+        let y_types = self.argument_types(y);
+
+        x.initializer_type.is_normal()
+            && y.initializer_type.is_normal()
+            && x_types.len() == y_types.len()
+            && x_types
+                .iter()
+                .zip(y_types)
+                .all(|(x, y)| x.is_same_argument_type(y))
+    }
+
+    fn argument_types(&self, initializer: &Initializer<Unvalidated>) -> Vec<&F> {
+        self.fields
+            .iter()
+            .filter(|field| !initializer.values.iter().any(|x| x.name == field.name))
+            .map(|field| &field.field_type)
+            .collect()
+    }
+
     pub fn build(self) -> BindResult<Handle<Struct<F, Unvalidated>>> {
         let handle = Handle::new(Struct {
             visibility: self.visibility,
@@ -259,7 +285,7 @@ where
             .builder
             .initializers
             .iter()
-            .find(|other| initializer.collides_with(other))
+            .find(|other| self.builder.has_same_constructor(&initializer, other))
         {
             return Err(BindingErrorVariant::StructDuplicateInitializerArgs {
                 struct_name: self.builder.declaration.name().clone(),
@@ -276,6 +302,8 @@ where
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
     use crate::model::builder::test_support::library;
 
@@ -296,5 +324,92 @@ mod tests {
             err.inner,
             BindingErrorVariant::StructHasNoFields { ref name } if name == "empty"
         ));
+    }
+
+    /// define a struct with two normal initializers, `first` and `second`, that default one field each
+    fn two_initializers(
+        lib: &mut LibraryBuilder,
+        fields: Vec<(&str, UniversalStructField)>,
+        first: (&str, InitializerDefault),
+        second: (&str, InitializerDefault),
+    ) -> BindResult<()> {
+        let declaration = lib.declare_universal_struct("pair")?;
+        let mut builder = lib.define_universal_struct(declaration)?.doc("doc")?;
+        for (name, field_type) in fields {
+            builder = builder.add(name, field_type, "doc")?;
+        }
+        builder
+            .end_fields()?
+            .begin_initializer("first", InitializerType::Normal, "doc")?
+            .default(&Name::create(first.0)?, first.1)?
+            .end_initializer()?
+            .begin_initializer("second", InitializerType::Normal, "doc")?
+            .default(&Name::create(second.0)?, second.1)?
+            .end_initializer()?
+            .build()?;
+        Ok(())
+    }
+
+    fn assert_same_constructor(result: BindResult<()>) {
+        assert!(matches!(
+            result.unwrap_err().inner,
+            BindingErrorVariant::StructDuplicateInitializerArgs {
+                ref struct_name,
+                ref this_initializer,
+                ref other_initializer,
+            } if struct_name == "pair" && this_initializer == "second" && other_initializer == "first"
+        ));
+    }
+
+    #[test]
+    fn rejects_constructors_that_take_different_fields_of_the_same_type() {
+        assert_same_constructor(two_initializers(
+            &mut library(),
+            vec![("x", Primitive::U32.into()), ("y", Primitive::U32.into())],
+            ("x", NumberValue::U32(1).into()),
+            ("y", NumberValue::U32(2).into()),
+        ));
+    }
+
+    #[test]
+    fn rejects_constructors_that_differ_only_in_the_unit_of_a_duration() {
+        let millis = BasicType::Duration(DurationType::Milliseconds);
+        let seconds = BasicType::Duration(DurationType::Seconds);
+        assert_same_constructor(two_initializers(
+            &mut library(),
+            vec![("x", millis.into()), ("y", seconds.into())],
+            ("x", Duration::from_secs(1).into()),
+            ("y", Duration::from_secs(2).into()),
+        ));
+    }
+
+    #[test]
+    fn accepts_constructors_whose_first_arguments_have_the_same_type() {
+        two_initializers(
+            &mut library(),
+            vec![
+                ("x", Primitive::U32.into()),
+                ("y", Primitive::Bool.into()),
+                ("z", Primitive::U32.into()),
+            ],
+            ("y", true.into()),
+            ("z", NumberValue::U32(2).into()),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn accepts_constructors_that_take_the_same_types_in_another_order() {
+        two_initializers(
+            &mut library(),
+            vec![
+                ("x", Primitive::U32.into()),
+                ("y", Primitive::Bool.into()),
+                ("z", Primitive::U32.into()),
+            ],
+            ("x", NumberValue::U32(1).into()),
+            ("z", NumberValue::U32(2).into()),
+        )
+        .unwrap();
     }
 }

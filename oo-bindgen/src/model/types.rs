@@ -341,6 +341,14 @@ impl Primitive {
 }
 
 impl BasicType {
+    /// Both kinds of duration have the same type everywhere but in C
+    pub(crate) fn is_same_argument_type(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Duration(_), Self::Duration(_)) => true,
+            _ => self == other,
+        }
+    }
+
     /// get the string representation of the type used in the Rust for the C FFI
     pub(crate) fn get_c_rust_type(&self) -> &str {
         match self {

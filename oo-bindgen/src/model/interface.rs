@@ -428,7 +428,7 @@ pub type InterfaceHandle = Handle<Interface<Unvalidated>>;
 /// Declares that the contained interface is asynchronous
 ///
 /// Acts as a "New Type" around an interface handle to restrict where it can be used in the API model
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct AsynchronousInterface {
     pub(crate) inner: InterfaceHandle,
 }

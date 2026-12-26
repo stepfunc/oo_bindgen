@@ -34,6 +34,8 @@
 * :beetle: A C# call converts its callbacks last, so they no longer leak if another argument, such as a class or a string, is null. See [#159](https://github.com/stepfunc/oo_bindgen/issues/159).
 * :bell: An asynchronous Java method returns `CompletableFuture` instead of `CompletionStage`, so a caller can use `get()` or `join()` without `toCompletableFuture()`. Code compiled against the earlier bindings must be recompiled. Cancelling it doesn't stop the operation, as before.
 * :shield: A Java future completes on its default executor, normally the common pool, instead of on the library's thread, where a slow or blocking continuation held up the library. See [#69](https://github.com/stepfunc/oo_bindgen/issues/69).
+* :beetle: A struct whose only initializer without defaults is static compiles in C++, C# and Java. The generated code left out the constructor that the static method calls. In C++, a static initializer can also take a callback interface, which it now moves instead of copying. See [#196](https://github.com/stepfunc/oo_bindgen/issues/196).
+* :beetle: A schema with two normal initializers that take the same argument types, such as two that each default a different string, is refused when it's built. Both became the same constructor, so the generated C++, C# and Java didn't compile. Durations in milliseconds and in seconds are the same type there.
 
 ### 0.8.9 ###
 * :beetle: The generated CMake package no longer sets `CMAKE_CXX_STANDARD` to 11 in the project that finds it, which lowered the C++ standard of the project's own targets. It still requires C++14 for targets that link the library.

@@ -1,4 +1,3 @@
-use std::collections::HashSet;
 use std::fmt::{Debug, Formatter};
 use std::marker::PhantomData;
 use std::rc::Rc;
@@ -282,6 +281,9 @@ impl InitializerValidator for StringType {
 }
 
 pub trait StructFieldType: Clone + Sized + InitializerValidator {
+    /// true if a constructor argument has the same type for both fields in C++, C# or Java
+    fn is_same_argument_type(&self, other: &Self) -> bool;
+
     /// convert a structure to a StructType
     fn create_struct_type(v: Handle<Struct<Self, Unvalidated>>) -> StructType<Unvalidated>;
 }
@@ -432,7 +434,10 @@ where
     }
 
     pub fn get_full_initializer(&self) -> Option<&Handle<Initializer<D>>> {
-        self.initializers.iter().find(|c| c.values.is_empty())
+        // A static initializer calls the constructor that takes every field, so it isn't that constructor
+        self.initializers
+            .iter()
+            .find(|c| c.initializer_type == InitializerType::Normal && c.values.is_empty())
     }
 }
 
@@ -486,21 +491,6 @@ impl<D> Initializer<D>
 where
     D: DocReference,
 {
-    fn argument_names(&self) -> HashSet<Name> {
-        self.values
-            .iter()
-            .map(|x| x.name.clone())
-            .collect::<HashSet<Name>>()
-    }
-
-    pub fn collides_with(&self, other: &Self) -> bool {
-        if self.argument_names() == other.argument_names() {
-            // this is only a problem if both are normal initializers
-            return self.initializer_type.is_normal() && other.initializer_type.is_normal();
-        }
-        false
-    }
-
     pub fn full(initializer_type: InitializerType, doc: Doc<D>) -> Self {
         Self {
             name: Name::create("some_unused_name").unwrap(),

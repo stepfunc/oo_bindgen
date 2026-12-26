@@ -2,7 +2,7 @@ use crate::model::*;
 
 /// Types that can be used in a function return value
 #[non_exhaustive]
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum FunctionReturnStructField {
     Basic(BasicType),
     ClassRef(ClassDeclarationHandle),
@@ -14,6 +14,13 @@ pub enum FunctionReturnStructField {
 pub type FunctionReturnStructHandle = Handle<Struct<FunctionReturnStructField, Unvalidated>>;
 
 impl StructFieldType for FunctionReturnStructField {
+    fn is_same_argument_type(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Basic(x), Self::Basic(y)) => x.is_same_argument_type(y),
+            _ => self == other,
+        }
+    }
+
     fn create_struct_type(v: Handle<Struct<Self, Unvalidated>>) -> StructType<Unvalidated> {
         StructType::FunctionReturn(v)
     }

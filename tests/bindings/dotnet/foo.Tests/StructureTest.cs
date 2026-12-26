@@ -6,6 +6,8 @@ namespace foo.Tests
 {
     class EmptyInterface : IEmptyInterface {}
 
+    class InitializerListener : IInitializerListener {}
+
     public class StructureTest
     {
         private static void CheckNumbersDefaults(Numbers x)
@@ -56,6 +58,46 @@ namespace foo.Tests
 
             Assert.True(x.BooleanFalse);
             Assert.False(x.BooleanTrue);
+        }
+
+        [Fact]
+        public void StaticFullInitializerTest()
+        {
+            var listener = new InitializerListener();
+            var x = StaticOnly.Create(1, 2, listener);
+            Assert.Equal(1, x.First);
+            Assert.Equal(2, x.Second);
+            Assert.Same(listener, x.Listener);
+        }
+
+        [Fact]
+        public void StaticAndNormalFullInitializersTest()
+        {
+            var listener = new InitializerListener();
+
+            var x = StaticAndNormal.Create(1, 2, listener);
+            Assert.Equal(1, x.First);
+            Assert.Equal(2, x.Second);
+            Assert.Same(listener, x.Listener);
+
+            var y = new StaticAndNormal(3, 4, listener);
+            Assert.Equal(3, y.First);
+            Assert.Equal(4, y.Second);
+            Assert.Same(listener, y.Listener);
+        }
+
+        [Fact]
+        public void TwoNormalInitializersTest()
+        {
+            var x = new TwoNormal("cert.pem", "key.pem", "secret");
+            Assert.Equal("cert.pem", x.Certificate);
+            Assert.Equal("key.pem", x.PrivateKey);
+            Assert.Equal("secret", x.Password);
+
+            var y = new TwoNormal("cert.pem", "key.pem");
+            Assert.Equal("cert.pem", y.Certificate);
+            Assert.Equal("key.pem", y.PrivateKey);
+            Assert.Equal("", y.Password);
         }
     }
 }

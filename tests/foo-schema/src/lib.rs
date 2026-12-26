@@ -18,6 +18,7 @@ mod opaque_struct;
 mod primitive_iterator;
 mod primitive_pointer;
 mod strings;
+mod struct_initializer;
 mod structure;
 mod thread_class;
 mod universal_struct;
@@ -62,6 +63,7 @@ pub fn build_lib() -> BackTraced<Library> {
     let mut builder = LibraryBuilder::new(Version::parse("1.2.3").unwrap(), lib_info, settings);
 
     structure::define(&mut builder)?;
+    struct_initializer::define(&mut builder)?;
     constants::define(&mut builder)?;
     let (names, callback) = callback::define(&mut builder)?;
     class::define(&mut builder)?;

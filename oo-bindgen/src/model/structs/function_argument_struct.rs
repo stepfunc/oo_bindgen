@@ -2,7 +2,7 @@ use crate::model::*;
 
 /// Types that can be used in a function struct, some of which might have a default value
 #[non_exhaustive]
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum FunctionArgStructField {
     Basic(BasicType),
     String(StringType),
@@ -13,6 +13,13 @@ pub enum FunctionArgStructField {
 pub type FunctionArgStructHandle = Handle<Struct<FunctionArgStructField, Unvalidated>>;
 
 impl StructFieldType for FunctionArgStructField {
+    fn is_same_argument_type(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Basic(x), Self::Basic(y)) => x.is_same_argument_type(y),
+            _ => self == other,
+        }
+    }
+
     fn create_struct_type(
         v: Handle<Struct<FunctionArgStructField, Unvalidated>>,
     ) -> StructType<Unvalidated> {

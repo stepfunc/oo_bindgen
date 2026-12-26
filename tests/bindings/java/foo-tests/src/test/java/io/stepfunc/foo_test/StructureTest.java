@@ -11,6 +11,8 @@ import static org.joou.Unsigned.*;
 public class StructureTest {
     static class TestInterface implements EmptyInterface {}
 
+    static class TestListener implements InitializerListener {}
+
      private static void checkNumbersDefaults(Numbers x)
      {
         assertThat(x.uint8Value).isEqualTo(ubyte(1));
@@ -55,5 +57,42 @@ public class StructureTest {
 
         assertThat(x.booleanTrue).isFalse();
         assertThat(x.booleanFalse).isTrue();
+    }
+
+    @Test
+    public void testStaticFullInitializer() {
+        TestListener listener = new TestListener();
+        StaticOnly x = StaticOnly.create(1, 2, listener);
+        assertThat(x.first).isEqualTo(1);
+        assertThat(x.second).isEqualTo(2);
+        assertThat(x.listener).isSameAs(listener);
+    }
+
+    @Test
+    public void testStaticAndNormalFullInitializers() {
+        TestListener listener = new TestListener();
+
+        StaticAndNormal x = StaticAndNormal.create(1, 2, listener);
+        assertThat(x.first).isEqualTo(1);
+        assertThat(x.second).isEqualTo(2);
+        assertThat(x.listener).isSameAs(listener);
+
+        StaticAndNormal y = new StaticAndNormal(3, 4, listener);
+        assertThat(y.first).isEqualTo(3);
+        assertThat(y.second).isEqualTo(4);
+        assertThat(y.listener).isSameAs(listener);
+    }
+
+    @Test
+    public void testTwoNormalInitializers() {
+        TwoNormal x = new TwoNormal("cert.pem", "key.pem", "secret");
+        assertThat(x.certificate).isEqualTo("cert.pem");
+        assertThat(x.privateKey).isEqualTo("key.pem");
+        assertThat(x.password).isEqualTo("secret");
+
+        TwoNormal y = new TwoNormal("cert.pem", "key.pem");
+        assertThat(y.certificate).isEqualTo("cert.pem");
+        assertThat(y.privateKey).isEqualTo("key.pem");
+        assertThat(y.password).isEqualTo("");
     }
 }

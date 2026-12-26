@@ -40,8 +40,8 @@
 //! - `{null}`: prints `NULL` in C, or `null` in C# and Java.
 //! - `{iterator}`: prints `iterator` in C, or `collection` in C# and Java.
 
-use std::convert::TryFrom;
 use std::fmt::Debug;
+use std::str::FromStr;
 
 use lazy_static::lazy_static;
 use regex::Regex;
@@ -276,7 +276,7 @@ impl<U: AsRef<str>> From<U> for DocString<Unvalidated> {
             };
             let (element_str, current_str) = current_str.split_at(end_idx + 1);
             result.push(
-                DocStringElement::try_from(element_str).unwrap_or_else(|_| malformed(element_str)),
+                DocStringElement::from_str(element_str).unwrap_or_else(|_| malformed(element_str)),
             );
             from = current_str;
         }
@@ -550,10 +550,10 @@ pub enum Validated {
 
 impl DocReference for Validated {}
 
-impl TryFrom<&str> for DocStringElement<Unvalidated> {
-    type Error = BindingError;
+impl FromStr for DocStringElement<Unvalidated> {
+    type Err = BindingError;
 
-    fn try_from(from: &str) -> Result<DocStringElement<Unvalidated>, BindingError> {
+    fn from_str(from: &str) -> Result<Self, BindingError> {
         lazy_static! {
             static ref RE_PARAM: Regex = Regex::new(r"\{param:([[:word:]]+)\}").unwrap();
             static ref RE_CLASS: Regex = Regex::new(r"\{class:([[:word:]]+)\}").unwrap();

@@ -26,6 +26,31 @@ pub enum DurationValue {
     Seconds(u64),
 }
 
+/// The longest default that every language can hold: C++ counts nanoseconds in an `i64`, which is
+/// the narrowest of its `std::chrono` duration, C#'s `TimeSpan` and Java's `Duration`
+const MAX_DEFAULT_DURATION: Duration = Duration::from_nanos(i64::MAX.unsigned_abs());
+
+/// check that a default, which each binding writes as its language's own type, fits in that type
+pub(crate) fn check_default_duration(value: Duration) -> BindResult<()> {
+    if value > MAX_DEFAULT_DURATION {
+        return Err(BindingErrorVariant::DefaultDurationTooLong {
+            value,
+            max: MAX_DEFAULT_DURATION,
+        }
+        .into());
+    }
+    Ok(())
+}
+
+impl From<DurationValue> for Duration {
+    fn from(x: DurationValue) -> Self {
+        match x {
+            DurationValue::Milliseconds(x) => Duration::from_millis(x),
+            DurationValue::Seconds(x) => Duration::from_secs(x),
+        }
+    }
+}
+
 impl From<DurationValue> for DurationType {
     fn from(x: DurationValue) -> Self {
         match x {
@@ -296,7 +321,10 @@ impl InitializerValidator for BasicType {
         match self {
             BasicType::Primitive(x) => x.validate_default_value(value),
             BasicType::Duration(dt) => match value {
-                InitializerDefault::Duration(x) => Ok(ValidatedDefaultValue::Duration(*dt, *x)),
+                InitializerDefault::Duration(x) => {
+                    check_default_duration(*x)?;
+                    Ok(ValidatedDefaultValue::Duration(*dt, *x))
+                }
                 _ => Err(BindingErrorVariant::StructInitializerBadValueForType {
                     field_type: "Duration".to_string(),
                     value: value.clone(),

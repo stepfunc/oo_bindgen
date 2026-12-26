@@ -287,10 +287,7 @@ where
         f.writeln(&format!("return new {struct_name}"))?;
         f.writeln("{")?;
         indented(f, |f| {
-            // initializers run in the order written, so direct class fields are adopted first
-            let (classes, others): (Vec<_>, Vec<_>) =
-                handle.fields().partition(|el| el.field_type.adopts_class());
-            for el in classes.into_iter().chain(others) {
+            for el in handle.fields() {
                 let el_name = el.name.camel_case();
 
                 let conversion = el

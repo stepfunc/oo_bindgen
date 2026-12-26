@@ -85,7 +85,6 @@ impl CppFunctionArgType for FunctionReturnStructField {
     fn get_cpp_function_arg_type(&self) -> String {
         match self {
             Self::Basic(x) => x.get_cpp_function_arg_type(),
-            Self::ClassRef(x) => x.core_cpp_type(),
             Self::Iterator(x) => x.core_cpp_type(),
             Self::Struct(x) => const_ref(x.core_cpp_type()),
         }

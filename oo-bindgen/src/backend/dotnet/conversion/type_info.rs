@@ -264,7 +264,6 @@ impl TypeInfo for FunctionReturnStructField {
     fn get_dotnet_type(&self) -> String {
         match self {
             Self::Basic(x) => x.get_dotnet_type(),
-            Self::ClassRef(x) => x.get_dotnet_type(),
             Self::Struct(x) => x.get_dotnet_type(),
             Self::Iterator(x) => x.get_dotnet_type(),
         }
@@ -273,7 +272,6 @@ impl TypeInfo for FunctionReturnStructField {
     fn get_native_type(&self) -> String {
         match self {
             Self::Basic(x) => x.get_native_type(),
-            Self::ClassRef(x) => x.get_native_type(),
             Self::Struct(x) => x.get_native_type(),
             Self::Iterator(x) => x.get_native_type(),
         }

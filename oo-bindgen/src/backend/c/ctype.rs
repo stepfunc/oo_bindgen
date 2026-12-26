@@ -208,7 +208,6 @@ impl CType for FunctionReturnStructField {
     fn to_c_type(&self) -> String {
         match self {
             Self::Basic(x) => x.to_c_type(),
-            Self::ClassRef(x) => pointer(x).to_c_type(),
             Self::Struct(x) => x.to_c_type(),
             Self::Iterator(x) => x.to_c_type(),
         }

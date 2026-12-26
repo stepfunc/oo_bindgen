@@ -321,7 +321,7 @@ pub(crate) fn call_dotnet_function(
     lib: &Library,
 ) -> FormattingResult<()> {
     // Adopt owned class arguments before converting the others, so their handles free them if a
-    // later conversion throws. Class pointers inside struct or iterator arguments aren't covered
+    // later conversion throws
     let (classes, others): (Vec<_>, Vec<_>) = method
         .arguments
         .iter()

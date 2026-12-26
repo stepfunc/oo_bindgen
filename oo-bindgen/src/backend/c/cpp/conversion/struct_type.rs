@@ -34,7 +34,6 @@ impl CppStructType for FunctionReturnStructField {
     fn struct_member_type(&self) -> String {
         match self {
             FunctionReturnStructField::Basic(x) => x.struct_member_type(),
-            FunctionReturnStructField::ClassRef(x) => x.core_cpp_type(),
             FunctionReturnStructField::Iterator(x) => x.core_cpp_type(),
             FunctionReturnStructField::Struct(x) => x.core_cpp_type(),
         }

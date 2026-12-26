@@ -603,7 +603,6 @@ impl RustType for FunctionReturnStructField {
     fn as_rust_type(&self) -> String {
         match self {
             Self::Basic(x) => x.as_rust_type(),
-            Self::ClassRef(x) => x.as_rust_type(),
             Self::Struct(x) => x.as_rust_type(),
             Self::Iterator(x) => x.as_rust_type(),
         }
@@ -612,7 +611,6 @@ impl RustType for FunctionReturnStructField {
     fn as_c_type(&self) -> String {
         match self {
             Self::Basic(x) => x.as_c_type(),
-            Self::ClassRef(x) => x.as_c_type(),
             Self::Struct(x) => x.as_c_type(),
             Self::Iterator(x) => x.as_c_type(),
         }
@@ -621,7 +619,6 @@ impl RustType for FunctionReturnStructField {
     fn is_copyable(&self) -> bool {
         match self {
             Self::Basic(x) => x.is_copyable(),
-            Self::ClassRef(x) => x.is_copyable(),
             Self::Struct(x) => x.is_copyable(),
             Self::Iterator(x) => x.is_copyable(),
         }
@@ -630,7 +627,6 @@ impl RustType for FunctionReturnStructField {
     fn conversion(&self) -> Option<TypeConverter> {
         match self {
             Self::Basic(x) => x.conversion(),
-            Self::ClassRef(x) => x.conversion(),
             Self::Struct(x) => x.conversion(),
             Self::Iterator(x) => x.conversion(),
         }
@@ -923,7 +919,6 @@ impl LifetimeInfo for FunctionReturnStructField {
     fn rust_requires_lifetime(&self) -> bool {
         match self {
             Self::Basic(x) => x.rust_requires_lifetime(),
-            Self::ClassRef(x) => x.rust_requires_lifetime(),
             Self::Struct(x) => x.rust_requires_lifetime(),
             Self::Iterator(x) => x.rust_requires_lifetime(),
         }
@@ -932,7 +927,6 @@ impl LifetimeInfo for FunctionReturnStructField {
     fn c_requires_lifetime(&self) -> bool {
         match self {
             Self::Basic(x) => x.c_requires_lifetime(),
-            Self::ClassRef(x) => x.c_requires_lifetime(),
             Self::Struct(x) => x.c_requires_lifetime(),
             Self::Iterator(x) => x.c_requires_lifetime(),
         }

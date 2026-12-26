@@ -241,15 +241,6 @@ impl InitializerValidator for AbstractIteratorHandle {
     }
 }
 
-impl InitializerValidator for ClassDeclarationHandle {
-    fn validate_default_value(
-        &self,
-        value: &InitializerDefault,
-    ) -> BindResult<ValidatedDefaultValue> {
-        Self::bad_initializer_value("ClassHandle".to_string(), value)
-    }
-}
-
 impl InitializerValidator for InterfaceHandle {
     fn validate_default_value(
         &self,

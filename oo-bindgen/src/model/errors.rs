@@ -1,4 +1,6 @@
 use std::fmt::Formatter;
+use std::time::Duration;
+
 use thiserror::Error;
 
 use crate::model::*;
@@ -84,6 +86,11 @@ pub(crate) enum BindingErrorVariant {
         class: ClassDeclarationHandle,
         method_name: Name,
     },
+    #[error(
+        "Class '{}' has a constructor but no destructor, so nothing would free its instances",
+        handle.name
+    )]
+    ConstructorWithoutDestructor { handle: ClassDeclarationHandle },
     // ----------------- constant definition errors -------------------
     #[error(
         "ConstantSet '{}' already contains constant name  '{}'",
@@ -232,6 +239,12 @@ pub(crate) enum BindingErrorVariant {
         field_type: String,
         value: InitializerDefault,
     },
+    #[error(
+        "Default duration {:?} is longer than {:?}, the longest that std::chrono holds in nanoseconds",
+        value,
+        max
+    )]
+    DefaultDurationTooLong { value: Duration, max: Duration },
     #[error(
         "Initializer contains a default struct field but struct '{}' doesn't have a default initializer",
         struct_name

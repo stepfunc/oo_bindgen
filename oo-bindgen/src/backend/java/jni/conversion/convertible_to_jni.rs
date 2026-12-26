@@ -150,7 +150,6 @@ impl MaybeConvertibleToJni for FunctionReturnStructField {
     fn maybe_convert(&self, expr: &str) -> Option<String> {
         match self {
             Self::Basic(x) => x.maybe_convert(expr),
-            Self::ClassRef(x) => x.maybe_convert(expr),
             Self::Struct(x) => x.maybe_convert(expr),
             Self::Iterator(x) => x.maybe_convert(expr),
         }

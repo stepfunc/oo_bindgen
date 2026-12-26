@@ -33,7 +33,7 @@ impl ToNativeCallbackArgument for CallbackArgument {
             CallbackArgument::Basic(x) => x.to_cpp_callback_argument(expr),
             CallbackArgument::String(_) => expr,
             CallbackArgument::Iterator(x) => x.to_cpp_struct_field(expr),
-            CallbackArgument::Class(x) => x.to_cpp_struct_field(expr),
+            CallbackArgument::Class(x) => x.to_cpp(expr),
             CallbackArgument::Struct(x) => x.to_cpp_struct_field(expr),
         }
     }

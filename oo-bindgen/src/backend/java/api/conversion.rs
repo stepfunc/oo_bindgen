@@ -202,7 +202,6 @@ impl JavaType for FunctionReturnStructField {
     fn as_java_primitive(&self) -> String {
         match self {
             FunctionReturnStructField::Basic(x) => x.as_java_primitive(),
-            FunctionReturnStructField::ClassRef(x) => x.as_java_primitive(),
             FunctionReturnStructField::Struct(x) => x.as_java_primitive(),
             FunctionReturnStructField::Iterator(x) => x.as_java_primitive(),
         }
@@ -211,7 +210,6 @@ impl JavaType for FunctionReturnStructField {
     fn as_java_object(&self) -> String {
         match self {
             FunctionReturnStructField::Basic(x) => x.as_java_object(),
-            FunctionReturnStructField::ClassRef(x) => x.as_java_object(),
             FunctionReturnStructField::Struct(x) => x.as_java_object(),
             FunctionReturnStructField::Iterator(x) => x.as_java_object(),
         }

@@ -154,9 +154,6 @@ impl<'a> RustCodegen<'a> {
                 ))?;
                 blocked(f, |f| {
                     if let Some(conversion) = field.field_type.conversion() {
-                        if conversion.is_unsafe() {
-                            f.writeln("unsafe {")?;
-                        }
                         conversion.convert_from_c(
                             f,
                             &format!(
@@ -165,11 +162,7 @@ impl<'a> RustCodegen<'a> {
                                 ampersand = ampersand
                             ),
                             "",
-                        )?;
-                        if conversion.is_unsafe() {
-                            f.writeln("}")?;
-                        }
-                        Ok(())
+                        )
                     } else {
                         f.writeln(&format!(
                             "{ampersand}self.{name}",
@@ -319,7 +312,9 @@ impl<'a> RustCodegen<'a> {
         prefix: &str,
     ) -> FormattingResult<()> {
         f.writeln("#[allow(clippy::missing_safety_doc)]")?;
-        f.writeln("#[no_mangle]")?;
+        // the library decides whether the function that this one calls is unsafe
+        f.writeln("#[allow(unused_unsafe)]")?;
+        f.writeln("#[unsafe(no_mangle)]")?;
         f.writeln(&format!(
             "pub unsafe extern \"C\" fn {}_{}(",
             prefix, handle.name
@@ -371,46 +366,25 @@ impl<'a> RustCodegen<'a> {
                 }
             }
 
-            fn basic_invocation(f: &mut dyn Printer, name: &str) -> FormattingResult<()> {
-                f.writeln(&format!("crate::{name}("))
-            }
-
-            // invoke the inner function
-            match handle.get_signature_type() {
-                SignatureType::NoErrorNoReturn => {
-                    basic_invocation(f, &handle.name)?;
-                }
-                SignatureType::NoErrorWithReturn(ret, _) => {
-                    if ret.has_conversion() {
-                        f.writeln(&format!("let _result = crate::{}(", handle.name))?;
-                    } else {
-                        basic_invocation(f, &handle.name)?;
-                    }
-                }
-                SignatureType::ErrorWithReturn(_, _, _) | SignatureType::ErrorNoReturn(_) => {
-                    f.writeln(&format!("match crate::{}(", handle.name))?;
-                }
-            }
-
-            f.write(
-                &handle
-                    .arguments
-                    .iter()
-                    .map(|param| param.name.to_string())
-                    .collect::<Vec<String>>()
-                    .join(", "),
-            )?;
-            f.write(")")?;
+            let args = handle
+                .arguments
+                .iter()
+                .map(|param| param.name.to_string())
+                .collect::<Vec<String>>()
+                .join(", ");
+            let invocation = format!("unsafe {{ crate::{}({args}) }}", handle.name);
 
             match handle.get_signature_type() {
-                SignatureType::NoErrorNoReturn => {}
-                SignatureType::NoErrorWithReturn(ret, _) => {
-                    if let Some(conversion) = ret.conversion() {
-                        f.write(";")?;
+                SignatureType::NoErrorNoReturn => f.writeln(&invocation)?,
+                SignatureType::NoErrorWithReturn(ret, _) => match ret.conversion() {
+                    Some(conversion) => {
+                        f.writeln(&format!("let _result = {invocation};"))?;
                         conversion.convert_to_c(f, "_result", "")?;
                     }
-                }
+                    None => f.writeln(&invocation)?,
+                },
                 SignatureType::ErrorNoReturn(err) => {
+                    f.writeln(&format!("match {invocation}"))?;
                     blocked(f, |f| {
                         let converter = TypeConverter::ValidatedEnum(err.inner.clone());
                         f.writeln("Ok(()) =>")?;
@@ -426,6 +400,7 @@ impl<'a> RustCodegen<'a> {
                     })?;
                 }
                 SignatureType::ErrorWithReturn(err, result_type, _) => {
+                    f.writeln(&format!("match {invocation}"))?;
                     blocked(f, |f| {
                         let converter = TypeConverter::ValidatedEnum(err.inner.clone());
                         f.writeln("Ok(x) =>")?;
@@ -434,7 +409,7 @@ impl<'a> RustCodegen<'a> {
                                 converter.convert_to_c(f, "x", "let x = ")?;
                                 f.write(";")?;
                             }
-                            f.writeln("out.write(x);")?;
+                            f.writeln("unsafe { out.write(x) };")?;
                             converter.convert_to_c(
                                 f,
                                 &format!("{}::Ok", err.inner.name.to_upper_camel_case()),

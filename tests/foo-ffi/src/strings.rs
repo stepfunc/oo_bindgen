@@ -19,12 +19,12 @@ pub unsafe fn string_class_create() -> *mut StringClass {
 
 pub unsafe fn string_class_destroy(string_class: *mut StringClass) {
     if !string_class.is_null() {
-        drop(Box::from_raw(string_class));
+        drop(unsafe { Box::from_raw(string_class) });
     }
 }
 
 pub unsafe fn string_class_echo(string_class: *mut StringClass, value: &CStr) -> &CStr {
-    let string_class = string_class.as_mut().unwrap();
+    let string_class = unsafe { string_class.as_mut() }.unwrap();
     value.clone_into(&mut string_class.value);
     &string_class.value
 }

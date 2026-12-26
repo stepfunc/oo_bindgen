@@ -34,16 +34,16 @@ pub unsafe fn enum_list_create() -> *mut EnumList {
 
 pub unsafe fn enum_list_destroy(list: *mut EnumList) {
     if !list.is_null() {
-        drop(Box::from_raw(list));
+        drop(unsafe { Box::from_raw(list) });
     }
 }
 
 pub unsafe fn enum_list_add(list: *mut EnumList, value: EnumDisjoint) {
-    if let Some(list) = list.as_mut() {
+    if let Some(list) = unsafe { list.as_mut() } {
         list.values.push(value);
     }
 }
 
 pub unsafe fn enum_list_contains(list: *mut EnumList, value: EnumDisjoint) -> bool {
-    list.as_ref().is_some_and(|x| x.values.contains(&value))
+    unsafe { list.as_ref() }.is_some_and(|x| x.values.contains(&value))
 }

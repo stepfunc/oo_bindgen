@@ -2,7 +2,7 @@
 name = "foo-ffi"
 version = "0.6.1"
 authors = ["Step Function I/O LLC <info@stepfunc.io>"]
-edition = "2021"
+edition = "2024"
 
 [lib]
 crate-type = ["rlib", "cdylib"]

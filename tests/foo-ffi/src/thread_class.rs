@@ -104,12 +104,12 @@ pub(crate) fn thread_class_create(
 
 pub(crate) unsafe fn thread_class_destroy(instance: *mut ThreadClass) {
     if !instance.is_null() {
-        drop(Box::from_raw(instance));
+        drop(unsafe { Box::from_raw(instance) });
     }
 }
 
 pub(crate) unsafe fn thread_class_update(instance: *mut ThreadClass, value: u32) {
-    if let Some(x) = instance.as_ref() {
+    if let Some(x) = unsafe { instance.as_ref() } {
         x.tx.send(Message::Update(value)).unwrap()
     }
 }
@@ -130,7 +130,7 @@ impl sfio_promise::FutureType<Result<u32, crate::ffi::MathIsBroken>> for AddHand
 pub(crate) unsafe fn thread_class_add(instance: *mut ThreadClass, value: u32, handler: AddHandler) {
     let promise = sfio_promise::wrap(handler);
 
-    if let Some(x) = instance.as_ref() {
+    if let Some(x) = unsafe { instance.as_ref() } {
         x.tx.send(Message::Add(value, Box::new(|res| promise.complete(res))))
             .unwrap()
     }
@@ -140,7 +140,7 @@ pub(crate) unsafe fn thread_class_execute(
     instance: *mut ThreadClass,
     operation: crate::ffi::Operation,
 ) {
-    if let Some(x) = instance.as_ref() {
+    if let Some(x) = unsafe { instance.as_ref() } {
         x.tx.send(Message::Operation(operation)).unwrap()
     }
 }
@@ -149,19 +149,19 @@ pub(crate) unsafe fn thread_class_queue_error(
     instance: *mut ThreadClass,
     err: crate::ffi::MathIsBroken,
 ) {
-    if let Some(x) = instance.as_ref() {
+    if let Some(x) = unsafe { instance.as_ref() } {
         x.tx.send(Message::QueueAddError(err)).unwrap()
     }
 }
 
 pub(crate) unsafe fn thread_class_drop_next_add(instance: *mut crate::ThreadClass) {
-    if let Some(x) = instance.as_ref() {
+    if let Some(x) = unsafe { instance.as_ref() } {
         x.tx.send(Message::DropAdd).unwrap()
     }
 }
 
 pub(crate) unsafe fn thread_class_hold_next_add(instance: *mut crate::ThreadClass) {
-    if let Some(x) = instance.as_ref() {
+    if let Some(x) = unsafe { instance.as_ref() } {
         x.tx.send(Message::HoldAdd).unwrap()
     }
 }

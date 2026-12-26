@@ -29,17 +29,17 @@ pub unsafe fn test_class_create(value: u32) -> *mut TestClass {
 pub unsafe fn test_class_destroy(testclass: *mut TestClass) {
     CONSTRUCTION_COUNTER.fetch_sub(1, Ordering::SeqCst);
     if !testclass.is_null() {
-        drop(Box::from_raw(testclass));
+        drop(unsafe { Box::from_raw(testclass) });
     };
 }
 
 pub unsafe fn test_class_get_value(testclass: *const TestClass) -> u32 {
-    let testclass = testclass.as_ref().unwrap();
+    let testclass = unsafe { testclass.as_ref() }.unwrap();
     testclass.value
 }
 
 pub unsafe fn test_class_increment_value(testclass: *mut TestClass) {
-    let testclass = testclass.as_mut().unwrap();
+    let testclass = unsafe { testclass.as_mut() }.unwrap();
     testclass.value += 1;
 }
 
@@ -47,14 +47,14 @@ pub unsafe fn test_class_observe_destruction(
     testclass: *mut TestClass,
     flag: *mut DestructionFlag,
 ) {
-    let testclass = testclass.as_mut().unwrap();
-    let flag = flag.as_ref().unwrap();
+    let testclass = unsafe { testclass.as_mut() }.unwrap();
+    let flag = unsafe { flag.as_ref() }.unwrap();
     testclass.destroyed = Some(flag.0.clone());
 }
 
 pub unsafe fn create_observed(value: u32, flag: *mut DestructionFlag) -> *mut TestClass {
-    let instance = test_class_create(value);
-    test_class_observe_destruction(instance, flag);
+    let instance = unsafe { test_class_create(value) };
+    unsafe { test_class_observe_destruction(instance, flag) };
     instance
 }
 
@@ -67,7 +67,7 @@ pub unsafe fn hand_over_instance(
     let Some(on_instance) = receiver.on_instance else {
         return;
     };
-    let instance = create_observed(value, flag);
+    let instance = unsafe { create_observed(value, flag) };
     if valid_label {
         receiver.on_instance(crate::ffi::InstanceLabel::First, instance);
     } else {
@@ -89,19 +89,19 @@ pub unsafe fn destruction_flag_create() -> *mut DestructionFlag {
 
 pub unsafe fn destruction_flag_destroy(flag: *mut DestructionFlag) {
     if !flag.is_null() {
-        drop(Box::from_raw(flag));
+        drop(unsafe { Box::from_raw(flag) });
     }
 }
 
 pub unsafe fn destruction_flag_is_set(flag: *mut DestructionFlag) -> bool {
-    let flag = flag.as_ref().unwrap();
+    let flag = unsafe { flag.as_ref() }.unwrap();
     flag.0.load(Ordering::SeqCst)
 }
 
 /// Clones the observed flag, ending the borrow of the instance before running code that may
 /// destroy it
 unsafe fn observed_flag(testclass: *mut TestClass) -> Arc<AtomicBool> {
-    let testclass = testclass.as_ref().unwrap();
+    let testclass = unsafe { testclass.as_ref() }.unwrap();
     testclass
         .destroyed
         .clone()
@@ -112,7 +112,7 @@ pub unsafe fn test_class_destroyed_during_call(
     testclass: *mut TestClass,
     collector: crate::ffi::Collector,
 ) -> bool {
-    let flag = observed_flag(testclass);
+    let flag = unsafe { observed_flag(testclass) };
     collector.collect();
     flag.load(Ordering::SeqCst)
 }
@@ -121,7 +121,7 @@ pub unsafe fn arg_destroyed_during_call(
     instance: *mut TestClass,
     collector: crate::ffi::Collector,
 ) -> bool {
-    let flag = observed_flag(instance);
+    let flag = unsafe { observed_flag(instance) };
     collector.collect();
     flag.load(Ordering::SeqCst)
 }
@@ -140,7 +140,7 @@ pub unsafe fn test_class_destroyed_during_conversion(
     collector: crate::ffi::Collector,
 ) -> crate::ffi::ProbeResult {
     let probe = Box::new(DestructionProbe {
-        flag: observed_flag(testclass),
+        flag: unsafe { observed_flag(testclass) },
         collector: Some(collector),
         value: false,
         done: false,
@@ -152,7 +152,7 @@ pub unsafe fn test_class_destroyed_during_conversion(
 }
 
 pub unsafe fn destruction_probe_next(probe: *mut DestructionProbe) -> *const bool {
-    let probe = probe.as_mut().unwrap();
+    let probe = unsafe { probe.as_mut() }.unwrap();
     if probe.done {
         return std::ptr::null();
     }

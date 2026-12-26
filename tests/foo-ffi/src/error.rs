@@ -58,7 +58,7 @@ pub(crate) fn class_with_password_create(
 pub(crate) unsafe fn class_with_password_get_special_value(
     instance: *mut crate::ClassWithPassword,
 ) -> Result<u32, crate::ffi::MyError> {
-    match instance.as_ref() {
+    match unsafe { instance.as_ref() } {
         Some(x) => Ok(x.value),
         None => Err(crate::ffi::MyError::NullArgument),
     }
@@ -66,7 +66,7 @@ pub(crate) unsafe fn class_with_password_get_special_value(
 
 pub(crate) unsafe fn class_with_password_destroy(instance: *mut crate::ClassWithPassword) {
     if !instance.is_null() {
-        drop(Box::from_raw(instance));
+        drop(unsafe { Box::from_raw(instance) });
     }
 }
 

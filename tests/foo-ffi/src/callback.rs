@@ -44,7 +44,7 @@ pub unsafe fn callback_source_create() -> *mut CallbackSource {
 
 pub unsafe fn callback_source_destroy(cb_source: *mut CallbackSource) {
     if !cb_source.is_null() {
-        drop(Box::from_raw(cb_source));
+        drop(unsafe { Box::from_raw(cb_source) });
     }
 }
 
@@ -52,12 +52,12 @@ pub unsafe fn callback_source_set_interface(
     cb_source: *mut CallbackSource,
     cb: ffi::CallbackInterface,
 ) {
-    let cb_source = cb_source.as_mut().unwrap();
+    let cb_source = unsafe { cb_source.as_mut() }.unwrap();
     cb_source.set(cb);
 }
 
 pub unsafe fn callback_source_set_value(cb_source: *mut CallbackSource, value: u32) -> u32 {
-    let cb_source = cb_source.as_mut().unwrap();
+    let cb_source = unsafe { cb_source.as_mut() }.unwrap();
     cb_source.set_value(value)
 }
 
@@ -65,7 +65,7 @@ pub unsafe fn callback_source_set_duration(
     cb_source: *mut CallbackSource,
     value: Duration,
 ) -> Duration {
-    let cb_source = cb_source.as_mut().unwrap();
+    let cb_source = unsafe { cb_source.as_mut() }.unwrap();
     cb_source.set_duration(value)
 }
 
@@ -73,7 +73,7 @@ pub unsafe fn callback_source_invoke_on_names(
     cb_source: *mut crate::CallbackSource,
     names: ffi::Names,
 ) {
-    let cb_source = cb_source.as_mut().unwrap();
+    let cb_source = unsafe { cb_source.as_mut() }.unwrap();
 
     let names = ffi::NamesFields {
         first_name: names.first_name(),
@@ -92,7 +92,7 @@ pub struct NamesIter {
 }
 
 pub(crate) unsafe fn names_iter_next<'a>(iter: *mut crate::NamesIter) -> Option<&'a ffi::Names> {
-    let iter = iter.as_mut().unwrap();
+    let iter = unsafe { iter.as_mut() }.unwrap();
     let (first, last) = match iter.pos {
         0 => ("jane", "doe"),
         1 => ("jake", "sully"),
@@ -110,7 +110,7 @@ pub(crate) unsafe fn names_iter_next<'a>(iter: *mut crate::NamesIter) -> Option<
 pub(crate) unsafe fn callback_source_invoke_on_several_names(
     cb_source: *mut crate::CallbackSource,
 ) {
-    let cb_source = cb_source.as_mut().unwrap();
+    let cb_source = unsafe { cb_source.as_mut() }.unwrap();
     let mut iter = NamesIter {
         pos: 0,
         current: (Default::default(), Default::default()),

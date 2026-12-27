@@ -59,12 +59,19 @@ impl<'a> RustCodegen<'a> {
                 Statement::InterfaceDefinition(t) => {
                     self.write_interface(&mut f, t.untyped(), t.mode())?;
                 }
-                _ => (),
+                Statement::Constants(_)
+                | Statement::StructDeclaration(_)
+                | Statement::ErrorType(_)
+                | Statement::ClassDeclaration(_)
+                | Statement::ClassDefinition(_)
+                | Statement::StaticClassDefinition(_)
+                | Statement::IteratorDeclaration(_)
+                | Statement::CollectionDeclaration(_) => (),
             }
             f.newline()?;
         }
 
-        Ok(())
+        f.finish()
     }
 
     fn write_struct_definition<T>(
@@ -90,7 +97,10 @@ impl<'a> RustCodegen<'a> {
 
         // Write the C struct with private fields (if conversion required)
         f.writeln("#[repr(C)]")?;
-        f.writeln("#[derive(Clone)]")?;
+        // an interface owns its context, which its destructor releases, so a copy would release it twice
+        if !handle.holds_interface() {
+            f.writeln("#[derive(Clone)]")?;
+        }
         f.writeln(&format!("pub struct {struct_name}{c_lifetime}"))?;
 
         blocked(f, |f| {
@@ -128,21 +138,25 @@ impl<'a> RustCodegen<'a> {
                     "&"
                 };
 
+                // the lifetime of a reference that names one, as `&self` does
+                let reference = if ampersand.is_empty() {
+                    String::new()
+                } else {
+                    format!("&{field_lifetime}")
+                };
+
                 // Accessor
                 f.writeln("#[allow(clippy::needless_lifetimes)]")?;
                 f.writeln(&format!(
-                    "pub fn {name}{fn_lifetime}(&{lifetime}self) -> {ampersand}{return_type}",
+                    "pub fn {name}{fn_lifetime}(&{lifetime}self) -> {reference}{return_type}",
                     name = field.name,
                     return_type = field.field_type.as_rust_type(),
                     fn_lifetime = fn_lifetime,
                     lifetime = field_lifetime,
-                    ampersand = ampersand
+                    reference = reference
                 ))?;
                 blocked(f, |f| {
                     if let Some(conversion) = field.field_type.conversion() {
-                        if conversion.is_unsafe() {
-                            f.writeln("unsafe {")?;
-                        }
                         conversion.convert_from_c(
                             f,
                             &format!(
@@ -151,11 +165,7 @@ impl<'a> RustCodegen<'a> {
                                 ampersand = ampersand
                             ),
                             "",
-                        )?;
-                        if conversion.is_unsafe() {
-                            f.writeln("}")?;
-                        }
-                        Ok(())
+                        )
                     } else {
                         f.writeln(&format!(
                             "{ampersand}self.{name}",
@@ -305,7 +315,9 @@ impl<'a> RustCodegen<'a> {
         prefix: &str,
     ) -> FormattingResult<()> {
         f.writeln("#[allow(clippy::missing_safety_doc)]")?;
-        f.writeln("#[no_mangle]")?;
+        // the library decides whether the function that this one calls is unsafe
+        f.writeln("#[allow(unused_unsafe)]")?;
+        f.writeln("#[unsafe(no_mangle)]")?;
         f.writeln(&format!(
             "pub unsafe extern \"C\" fn {}_{}(",
             prefix, handle.name
@@ -348,6 +360,8 @@ impl<'a> RustCodegen<'a> {
         }
 
         blocked(f, |f| {
+            write_null_checks(f, handle)?;
+
             for param in &handle.arguments {
                 if let Some(converter) = param.arg_type.conversion() {
                     converter.convert_from_c(f, &param.name, &format!("let {} = ", param.name))?;
@@ -355,46 +369,25 @@ impl<'a> RustCodegen<'a> {
                 }
             }
 
-            fn basic_invocation(f: &mut dyn Printer, name: &str) -> FormattingResult<()> {
-                f.writeln(&format!("crate::{name}("))
-            }
-
-            // invoke the inner function
-            match handle.get_signature_type() {
-                SignatureType::NoErrorNoReturn => {
-                    basic_invocation(f, &handle.name)?;
-                }
-                SignatureType::NoErrorWithReturn(ret, _) => {
-                    if ret.has_conversion() {
-                        f.writeln(&format!("let _result = crate::{}(", handle.name))?;
-                    } else {
-                        basic_invocation(f, &handle.name)?;
-                    }
-                }
-                SignatureType::ErrorWithReturn(_, _, _) | SignatureType::ErrorNoReturn(_) => {
-                    f.writeln(&format!("match crate::{}(", &handle.name))?;
-                }
-            }
-
-            f.write(
-                &handle
-                    .arguments
-                    .iter()
-                    .map(|param| param.name.to_string())
-                    .collect::<Vec<String>>()
-                    .join(", "),
-            )?;
-            f.write(")")?;
+            let args = handle
+                .arguments
+                .iter()
+                .map(|param| param.name.to_string())
+                .collect::<Vec<String>>()
+                .join(", ");
+            let invocation = format!("unsafe {{ crate::{}({args}) }}", handle.name);
 
             match handle.get_signature_type() {
-                SignatureType::NoErrorNoReturn => {}
-                SignatureType::NoErrorWithReturn(ret, _) => {
-                    if let Some(conversion) = ret.conversion() {
-                        f.write(";")?;
+                SignatureType::NoErrorNoReturn => f.writeln(&invocation)?,
+                SignatureType::NoErrorWithReturn(ret, _) => match ret.conversion() {
+                    Some(conversion) => {
+                        f.writeln(&format!("let _result = {invocation};"))?;
                         conversion.convert_to_c(f, "_result", "")?;
                     }
-                }
+                    None => f.writeln(&invocation)?,
+                },
                 SignatureType::ErrorNoReturn(err) => {
+                    f.writeln(&format!("match {invocation}"))?;
                     blocked(f, |f| {
                         let converter = TypeConverter::ValidatedEnum(err.inner.clone());
                         f.writeln("Ok(()) =>")?;
@@ -410,6 +403,7 @@ impl<'a> RustCodegen<'a> {
                     })?;
                 }
                 SignatureType::ErrorWithReturn(err, result_type, _) => {
+                    f.writeln(&format!("match {invocation}"))?;
                     blocked(f, |f| {
                         let converter = TypeConverter::ValidatedEnum(err.inner.clone());
                         f.writeln("Ok(x) =>")?;
@@ -418,7 +412,7 @@ impl<'a> RustCodegen<'a> {
                                 converter.convert_to_c(f, "x", "let x = ")?;
                                 f.write(";")?;
                             }
-                            f.writeln("out.write(x);")?;
+                            f.writeln("unsafe { out.write(x) };")?;
                             converter.convert_to_c(
                                 f,
                                 &format!("{}::Ok", err.inner.name.to_upper_camel_case()),
@@ -444,7 +438,6 @@ impl<'a> RustCodegen<'a> {
         let interface_name = handle.name.to_upper_camel_case();
         // C structure
         f.writeln("#[repr(C)]")?;
-        f.writeln("#[derive(Clone)]")?;
         f.writeln(&format!("pub struct {interface_name}"))?;
         blocked(f, |f| {
             for cb in &handle.callbacks {
@@ -624,5 +617,77 @@ impl<'a> RustCodegen<'a> {
             }
             Ok(())
         })
+    }
+}
+
+/// Return the error type's null error, if it has one, when a string or the output pointer is null,
+/// before the arguments are converted. The arguments the wrapper owns, such as callbacks, are dropped.
+fn write_null_checks(f: &mut dyn Printer, function: &Function<Validated>) -> FormattingResult<()> {
+    let Some(err) = function.error_type.get() else {
+        return Ok(());
+    };
+    let Some(null_error) = &err.null_error else {
+        return Ok(());
+    };
+
+    let mut pointers = Vec::new();
+    for arg in &function.arguments {
+        match &arg.arg_type {
+            FunctionArgument::String(_) => pointers.push(arg.name.to_string()),
+            FunctionArgument::Struct(x) => add_struct_strings(x, &arg.name, &mut pointers),
+            FunctionArgument::Basic(_)
+            | FunctionArgument::Collection(_)
+            | FunctionArgument::StructRef(_)
+            | FunctionArgument::ClassRef(_)
+            | FunctionArgument::Interface(_) => {}
+        }
+    }
+    if function.return_type.get().is_some() {
+        pointers.push("out".to_string());
+    }
+    if pointers.is_empty() {
+        return Ok(());
+    }
+
+    let condition: Vec<String> = pointers.iter().map(|x| format!("{x}.is_null()")).collect();
+    f.writeln(&format!("if {}", condition.join(" || ")))?;
+    blocked(f, |f| {
+        f.writeln(&format!(
+            "return {}::{}.into();",
+            err.inner.name.to_upper_camel_case(),
+            null_error.to_upper_camel_case()
+        ))
+    })
+}
+
+/// Add the path of each string in the struct at `path`
+fn add_struct_strings(
+    value: &UniversalOr<FunctionArgStructField>,
+    path: &str,
+    pointers: &mut Vec<String>,
+) {
+    match value {
+        UniversalOr::Specific(x) => {
+            for field in &x.fields {
+                let path = format!("{path}.{}", field.name);
+                match &field.field_type {
+                    FunctionArgStructField::String(_) => pointers.push(path),
+                    FunctionArgStructField::Struct(x) => add_struct_strings(x, &path, pointers),
+                    FunctionArgStructField::Basic(_) | FunctionArgStructField::Interface(_) => {}
+                }
+            }
+        }
+        UniversalOr::Universal(x) => add_universal_strings(x, path, pointers),
+    }
+}
+
+fn add_universal_strings(value: &UniversalStructHandle, path: &str, pointers: &mut Vec<String>) {
+    for field in &value.fields {
+        let path = format!("{path}.{}", field.name);
+        match &field.field_type {
+            UniversalStructField::String(_) => pointers.push(path),
+            UniversalStructField::Struct(x) => add_universal_strings(x, &path, pointers),
+            UniversalStructField::Basic(_) => {}
+        }
     }
 }

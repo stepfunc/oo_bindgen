@@ -19,16 +19,24 @@ pub unsafe fn string_class_create() -> *mut StringClass {
 
 pub unsafe fn string_class_destroy(string_class: *mut StringClass) {
     if !string_class.is_null() {
-        drop(Box::from_raw(string_class));
+        drop(unsafe { Box::from_raw(string_class) });
     }
 }
 
 pub unsafe fn string_class_echo(string_class: *mut StringClass, value: &CStr) -> &CStr {
-    let string_class = string_class.as_mut().unwrap();
+    let string_class = unsafe { string_class.as_mut() }.unwrap();
     value.clone_into(&mut string_class.value);
     &string_class.value
 }
 
 pub unsafe fn string_length(value: &CStr) -> u32 {
     value.to_string_lossy().len() as u32
+}
+
+pub(crate) fn titled_names_get_title(value: Option<&crate::ffi::TitledNames>) -> &CStr {
+    value.unwrap().title()
+}
+
+pub(crate) fn titled_names_get_last_name(value: Option<&crate::ffi::TitledNames>) -> &CStr {
+    value.unwrap().names.last_name()
 }

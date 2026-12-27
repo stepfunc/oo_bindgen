@@ -1,8 +1,10 @@
 use crate::backend::*;
 use crate::model::*;
+use anyhow::anyhow;
 use std::path::PathBuf;
 
 use crate::backend::java::api::nullable::{IsStruct, Nullable};
+use crate::backend::java::{Lifecycle, Raw};
 
 use self::conversion::*;
 use self::formatting::*;
@@ -15,6 +17,7 @@ mod enumeration;
 mod exception;
 mod formatting;
 mod interface;
+mod literal;
 mod nullable;
 mod structure;
 
@@ -79,10 +82,10 @@ pub(crate) fn generate_java_bindings(
         &lib.info.license_path,
         config
             .java_resource_dir()
-            .join(lib.info.license_path.file_name().unwrap()),
+            .join(file_name(&lib.info.license_path)?),
     )?;
     for path in &config.extra_files {
-        let dest = config.java_resource_dir().join(path.file_name().unwrap());
+        let dest = config.java_resource_dir().join(file_name(path)?);
         logged::copy(path, dest)?;
     }
 
@@ -182,10 +185,8 @@ fn generate_pom(lib: &Library, config: &JavaBindgenConfig) -> FormattingResult<(
 
         // General properties
         f.writeln("<properties>")?;
-        f.writeln("    <project.java.version>1.8</project.java.version>")?;
         f.writeln("    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>")?;
-        f.writeln("    <maven.compiler.target>1.8</maven.compiler.target>")?;
-        f.writeln("    <maven.compiler.source>1.8</maven.compiler.source>")?;
+        f.writeln("    <maven.compiler.release>17</maven.compiler.release>")?;
         f.writeln("</properties>")?;
 
         f.newline()?;
@@ -235,7 +236,8 @@ fn generate_pom(lib: &Library, config: &JavaBindgenConfig) -> FormattingResult<(
 
         Ok(())
     })?;
-    f.writeln("</project>")
+    f.writeln("</project>")?;
+    f.finish()
 }
 
 fn write_null_checks(
@@ -270,7 +272,7 @@ fn emit_binding_library_loader(lib: &Library, config: &JavaBindgenConfig) -> For
     for line in file.lines() {
         f.writeln(line)?;
     }
-    Ok(())
+    f.finish()
 }
 
 fn generate_native_func_class(lib: &Library, config: &JavaBindgenConfig) -> FormattingResult<()> {
@@ -278,12 +280,16 @@ fn generate_native_func_class(lib: &Library, config: &JavaBindgenConfig) -> Form
 
     f.newline()?;
 
-    fn lib_name_and_extension(os: OS, lib_name: &str) -> (String, &'static str) {
+    fn lib_name_and_extension(os: OS, lib_name: &str) -> FormattingResult<(String, &'static str)> {
+        #[expect(
+            clippy::wildcard_enum_match_arm,
+            reason = "OS comes from the platforms crate and is non-exhaustive"
+        )]
         match os {
-            OS::Windows => (lib_name.to_string(), "dll"),
-            OS::Linux => (format!("lib{lib_name}"), "so"),
-            OS::MacOS => (format!("lib{lib_name}"), "dylib"),
-            _ => unimplemented!(),
+            OS::Windows => Ok((lib_name.to_string(), "dll")),
+            OS::Linux => Ok((format!("lib{lib_name}"), "so")),
+            OS::MacOS => Ok((format!("lib{lib_name}"), "dylib")),
+            os => Err(anyhow!("the Java bindings don't support {os}")),
         }
     }
 
@@ -302,7 +308,7 @@ fn generate_native_func_class(lib: &Library, config: &JavaBindgenConfig) -> Form
                     f.write(",")?;
                 }
                 let (lib, extension) =
-                    lib_name_and_extension(platform.platform.target_os, &lib_name);
+                    lib_name_and_extension(platform.platform.target_os, &lib_name)?;
                 f.writeln(&format!(
                     "new BindingLibraryLoader.Target(\"{}\", \"{lib}\", \"{extension}\")",
                     platform.platform.target_triple
@@ -341,38 +347,20 @@ fn generate_native_func_class(lib: &Library, config: &JavaBindgenConfig) -> Form
 
         f.newline()?;
 
-        fn skip(c: FunctionCategory) -> bool {
-            match c {
-                FunctionCategory::Native => false,
-                // we don't generate any of these
-                FunctionCategory::CollectionCreate => true,
-                FunctionCategory::CollectionDestroy => true,
-                FunctionCategory::CollectionAdd => true,
-                FunctionCategory::IteratorNext => true,
-            }
-        }
+        // one daemon thread for the library destroys every instance that becomes unreachable,
+        // started after the library loads so that a failed load starts none
+        f.writeln("static final java.lang.ref.Cleaner CLEANER = java.lang.ref.Cleaner.create();")?;
 
-        for handle in lib.functions().filter(|func| !skip(func.category)) {
+        f.newline()?;
+
+        let lifecycle = Lifecycle::new(lib);
+        for handle in lib.native_functions() {
             f.writeln(&format!(
                 "private static native {} {}(",
-                handle.return_type.as_java_primitive(),
+                native_return_type(handle, lifecycle.raw(handle)),
                 handle.name
             ))?;
-
-            let args = handle
-                .arguments
-                .iter()
-                .map(|param| {
-                    format!(
-                        "{} {}",
-                        param.arg_type.as_java_primitive(),
-                        param.name.mixed_case()
-                    )
-                })
-                .collect::<Vec<String>>()
-                .join(", ");
-
-            f.write(&args)?;
+            f.write(&native_params(handle, lifecycle.raw(handle)))?;
             f.write(");")?;
             f.newline()?;
         }
@@ -380,30 +368,20 @@ fn generate_native_func_class(lib: &Library, config: &JavaBindgenConfig) -> Form
         f.writeln("// wrappers around the native functions that do null checking")?;
         f.writeln("static class Wrapped")?;
         blocked(f, |f| {
-            for handle in lib.functions().filter(|func| !skip(func.category)) {
+            for handle in lib.native_functions() {
+                let raw = lifecycle.raw(handle);
                 f.writeln(&format!(
                     "static {} {}(",
-                    handle.return_type.as_java_primitive(),
+                    native_return_type(handle, raw),
                     handle.name
                 ))?;
-
-                let args = handle
-                    .arguments
-                    .iter()
-                    .map(|param| {
-                        format!(
-                            "{} {}",
-                            param.arg_type.as_java_primitive(),
-                            param.name.mixed_case()
-                        )
-                    })
-                    .collect::<Vec<String>>()
-                    .join(", ");
-
-                f.write(&args)?;
+                f.write(&native_params(handle, raw))?;
                 f.write(")")?;
                 blocked(f, |f| {
-                    write_null_checks(f, &handle.arguments)?;
+                    // a destructor receives the address of the instance
+                    if raw != Raw::Destructor {
+                        write_null_checks(f, &handle.arguments)?;
+                    }
                     let arg_names = handle
                         .arguments
                         .iter()
@@ -422,13 +400,39 @@ fn generate_native_func_class(lib: &Library, config: &JavaBindgenConfig) -> Form
         })?;
 
         Ok(())
-    })
+    })?;
+    f.finish()
+}
+
+/// Java type returned by a native function: a constructor returns the address of the instance
+fn native_return_type(handle: &Function<Validated>, raw: Raw) -> String {
+    match raw {
+        Raw::Constructor => "long".to_string(),
+        Raw::No | Raw::Destructor => handle.return_type.as_java_primitive(),
+    }
+}
+
+/// Java parameters of a native function: a destructor receives the address of the instance
+fn native_params(handle: &Function<Validated>, raw: Raw) -> String {
+    handle
+        .arguments
+        .iter()
+        .map(|param| {
+            let java_type = match raw {
+                Raw::Destructor => "long".to_string(),
+                Raw::No | Raw::Constructor => param.arg_type.as_java_primitive(),
+            };
+            format!("{java_type} {}", param.name.mixed_case())
+        })
+        .collect::<Vec<String>>()
+        .join(", ")
 }
 
 fn generate_constants(lib: &Library, config: &JavaBindgenConfig) -> FormattingResult<()> {
     for set in lib.constants() {
         let mut f = create_file(&set.name.camel_case(), config, lib)?;
         constant::generate(&mut f, set)?;
+        f.finish()?;
     }
 
     Ok(())
@@ -438,6 +442,7 @@ fn generate_exceptions(lib: &Library, config: &JavaBindgenConfig) -> FormattingR
     for error in lib.error_types() {
         let mut f = create_file(&error.exception_name.camel_case(), config, lib)?;
         exception::generate(&mut f, error)?;
+        f.finish()?;
     }
 
     Ok(())
@@ -452,6 +457,7 @@ fn generate_structs(lib: &Library, config: &JavaBindgenConfig) -> FormattingResu
             StructType::CallbackArg(x) => structure::generate(&mut f, x, false)?,
             StructType::Universal(x) => structure::generate(&mut f, x, true)?,
         }
+        f.finish()?;
     }
 
     Ok(())
@@ -461,6 +467,7 @@ fn generate_enums(lib: &Library, config: &JavaBindgenConfig) -> FormattingResult
     for native_enum in lib.enums() {
         let mut f = create_file(&native_enum.name.camel_case(), config, lib)?;
         enumeration::generate(&mut f, native_enum)?;
+        f.finish()?;
     }
 
     Ok(())
@@ -470,11 +477,13 @@ fn generate_classes(lib: &Library, config: &JavaBindgenConfig) -> FormattingResu
     for class in lib.classes() {
         let mut f = create_file(&class.name().camel_case(), config, lib)?;
         class::generate(&mut f, class)?;
+        f.finish()?;
     }
 
     for class in lib.static_classes() {
         let mut f = create_file(&class.name.camel_case(), config, lib)?;
         class::generate_static(&mut f, class)?;
+        f.finish()?;
     }
 
     Ok(())
@@ -484,6 +493,7 @@ fn generate_interfaces(lib: &Library, config: &JavaBindgenConfig) -> FormattingR
     for interface in lib.untyped_interfaces() {
         let mut f = create_file(&interface.name.camel_case(), config, lib)?;
         interface::generate(&mut f, interface)?;
+        f.finish()?;
     }
 
     Ok(())

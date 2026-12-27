@@ -28,12 +28,6 @@ where
     }
 }
 
-impl ToCppStructField for ClassDeclarationHandle {
-    fn to_cpp_struct_field(&self, expr: String) -> String {
-        self.to_cpp(expr)
-    }
-}
-
 impl<D> ToCppStructField for Handle<AbstractIterator<D>>
 where
     D: DocReference,
@@ -47,7 +41,6 @@ impl ToCppStructField for FunctionReturnStructField {
     fn to_cpp_struct_field(&self, expr: String) -> String {
         match self {
             FunctionReturnStructField::Basic(x) => x.to_cpp(expr),
-            FunctionReturnStructField::ClassRef(x) => x.to_cpp_struct_field(expr),
             FunctionReturnStructField::Iterator(x) => x.to_cpp_struct_field(expr),
             FunctionReturnStructField::Struct(x) => x.to_cpp_struct_field(expr),
         }

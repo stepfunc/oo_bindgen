@@ -3,6 +3,45 @@ using System.Runtime.InteropServices;
 
 namespace Helpers
 {
+    internal static class OoBindgenCallbackFailure
+    {
+        // reports a callback that threw, which must not throw either since the exception would
+        // terminate the process: the exception's ToString() and the error writer can both fail
+        internal static void Report(string callback, Exception ex)
+        {
+            try
+            {
+                global::System.Console.Error.WriteLine("C# callback " + callback + " failed: " + ex);
+            }
+            catch
+            {
+                try
+                {
+                    global::System.Console.Error.WriteLine("C# callback " + callback + " failed");
+                }
+                catch
+                {
+                }
+            }
+        }
+    }
+
+    // converts between a TimeSpan and a native count of a unit in integer ticks, saturating instead
+    // of throwing: a negative TimeSpan becomes 0, and a count too large becomes TimeSpan.MaxValue
+    internal static class TimeSpanConversion
+    {
+        internal static ulong ToCount(TimeSpan value, long ticksPerUnit)
+        {
+            var ticks = value.Ticks;
+            return ticks <= 0 ? 0UL : (ulong)(ticks / ticksPerUnit);
+        }
+
+        internal static TimeSpan FromCount(ulong value, long ticksPerUnit)
+        {
+            return value > (ulong)(long.MaxValue / ticksPerUnit) ? TimeSpan.MaxValue : TimeSpan.FromTicks((long)value * ticksPerUnit);
+        }
+    }
+
     internal static class RustString
     {
         internal static IntPtr ToNative(string value)

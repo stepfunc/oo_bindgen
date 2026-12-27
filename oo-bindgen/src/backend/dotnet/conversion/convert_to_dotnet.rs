@@ -9,8 +9,12 @@ pub(crate) trait ConvertToDotNet {
 impl ConvertToDotNet for DurationType {
     fn convert_to_dotnet(&self, from: &str) -> Option<String> {
         match self {
-            Self::Milliseconds => Some(format!("TimeSpan.FromMilliseconds({from})")),
-            Self::Seconds => Some(format!("TimeSpan.FromSeconds({from})")),
+            Self::Milliseconds => Some(format!(
+                "global::Helpers.TimeSpanConversion.FromCount({from}, global::System.TimeSpan.TicksPerMillisecond)"
+            )),
+            Self::Seconds => Some(format!(
+                "global::Helpers.TimeSpanConversion.FromCount({from}, global::System.TimeSpan.TicksPerSecond)"
+            )),
         }
     }
 }
@@ -55,20 +59,6 @@ impl ConvertToDotNet for BasicType {
 impl ConvertToDotNet for StringType {
     fn convert_to_dotnet(&self, from: &str) -> Option<String> {
         Some(format!("Helpers.RustString.FromNative({from})"))
-    }
-}
-
-impl<D> ConvertToDotNet for Handle<Interface<D>>
-where
-    D: DocReference,
-{
-    fn convert_to_dotnet(&self, from: &str) -> Option<String> {
-        Some(format!(
-            "I{}NativeAdapter.FromNative({}.{})",
-            self.name.camel_case(),
-            from,
-            self.settings.interface.context_variable_name.mixed_case()
-        ))
     }
 }
 
@@ -125,7 +115,6 @@ impl ConvertToDotNet for FunctionReturnStructField {
     fn convert_to_dotnet(&self, from: &str) -> Option<String> {
         match self {
             Self::Basic(x) => x.convert_to_dotnet(from),
-            Self::ClassRef(x) => x.convert_to_dotnet(from),
             Self::Struct(x) => x.convert_to_dotnet(from),
             Self::Iterator(x) => x.convert_to_dotnet(from),
         }

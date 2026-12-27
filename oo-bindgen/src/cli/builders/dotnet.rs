@@ -1,14 +1,12 @@
-use crate::backend::dotnet::TargetFramework;
-use crate::backend::{logged, PlatformLocations};
+use crate::backend::{PlatformLocations, logged};
 
-use crate::cli::{BindingBuilder, BindingBuilderSettings};
+use crate::cli::{BindingBuilder, BindingBuilderSettings, run_command};
 
 use std::path::PathBuf;
 use std::process::Command;
 
 pub(crate) struct DotnetBindingBuilder {
     settings: BindingBuilderSettings,
-    target_framework: TargetFramework,
     platforms: PlatformLocations,
     extra_files: Vec<PathBuf>,
 }
@@ -16,13 +14,11 @@ pub(crate) struct DotnetBindingBuilder {
 impl DotnetBindingBuilder {
     pub(crate) fn new(
         settings: BindingBuilderSettings,
-        target_framework: TargetFramework,
         platforms: PlatformLocations,
         extra_files: &[PathBuf],
     ) -> Self {
         Self {
             settings,
-            target_framework,
             platforms,
             extra_files: extra_files.to_vec(),
         }
@@ -44,13 +40,13 @@ impl BindingBuilder for DotnetBindingBuilder {
         "dotnet"
     }
 
-    fn generate(&mut self, _is_packaging: bool, generate_doxygen: bool) {
+    fn generate(&mut self, _is_packaging: bool, generate_doxygen: bool) -> anyhow::Result<()> {
         // Clear/create generated files
         let build_dir = self.build_dir();
         if build_dir.exists() {
-            logged::remove_dir_all(&build_dir).unwrap();
+            logged::remove_dir_all(&build_dir)?;
         }
-        logged::create_dir_all(&build_dir).unwrap();
+        logged::create_dir_all(&build_dir)?;
 
         let config = crate::backend::dotnet::DotnetBindgenConfig {
             output_dir: build_dir,
@@ -58,47 +54,43 @@ impl BindingBuilder for DotnetBindingBuilder {
             extra_files: self.extra_files.clone(),
             platforms: self.platforms.clone(),
             generate_doxygen,
-            target_framework: self.target_framework,
         };
 
-        crate::backend::dotnet::generate_dotnet_bindings(&self.settings.library, &config).unwrap();
+        crate::backend::dotnet::generate_dotnet_bindings(&self.settings.library, &config)
     }
 
-    fn build(&mut self) {
-        let result = Command::new("dotnet")
-            .current_dir(self.output_dir())
-            .arg("build")
-            .arg("--configuration")
-            .arg("Release")
-            .status()
-            .unwrap();
-        assert!(result.success());
+    fn build(&mut self) -> anyhow::Result<()> {
+        run_command(
+            Command::new("dotnet")
+                .current_dir(self.output_dir())
+                .arg("build")
+                .arg("--configuration")
+                .arg("Release"),
+        )
     }
 
-    fn test(&mut self) {
+    fn test(&mut self) -> anyhow::Result<()> {
         // Run unit tests
-        let result = Command::new("dotnet")
-            .current_dir(self.output_dir())
-            .arg("test")
-            .arg("--configuration")
-            .arg("Release")
-            .status()
-            .unwrap();
-        assert!(result.success());
+        run_command(
+            Command::new("dotnet")
+                .current_dir(self.output_dir())
+                .arg("test")
+                .arg("--configuration")
+                .arg("Release"),
+        )
     }
 
-    fn package(&mut self) {
+    fn package(&mut self) -> anyhow::Result<()> {
         // Produce a nupkg
-        let result = Command::new("dotnet")
-            .current_dir(self.output_dir())
-            .arg("pack")
-            .arg("--configuration")
-            .arg("Release")
-            .arg("--include-symbols")
-            .arg("--output")
-            .arg("nupkg")
-            .status()
-            .unwrap();
-        assert!(result.success());
+        run_command(
+            Command::new("dotnet")
+                .current_dir(self.output_dir())
+                .arg("pack")
+                .arg("--configuration")
+                .arg("Release")
+                .arg("--include-symbols")
+                .arg("--output")
+                .arg("nupkg"),
+        )
     }
 }

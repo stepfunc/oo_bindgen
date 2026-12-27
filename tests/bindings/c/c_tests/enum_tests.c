@@ -3,7 +3,7 @@
 
 #include "foo.h"
 
-static void test_enum_zero_to_five()
+static void test_enum_zero_to_five(void)
 {
     foo_enum_zero_to_five_t value = FOO_ENUM_ZERO_TO_FIVE_ZERO;
     foo_enum_zero_to_five_t result = foo_enum_zero_to_five_echo(value);
@@ -36,7 +36,7 @@ static void test_enum_zero_to_five()
     assert(result == 5);
 }
 
-static void test_enum_one_to_six()
+static void test_enum_one_to_six(void)
 {
     foo_enum_one_to_six_t value = FOO_ENUM_ONE_TO_SIX_ONE;
     foo_enum_one_to_six_t result = foo_enum_one_to_six_echo(value);
@@ -69,7 +69,7 @@ static void test_enum_one_to_six()
     assert(result == 6);
 }
 
-static void test_enum_disjoint()
+static void test_enum_disjoint(void)
 {
     foo_enum_disjoint_t value = FOO_ENUM_DISJOINT_FIVE;
     foo_enum_disjoint_t result = foo_enum_disjoint_echo(value);
@@ -102,7 +102,7 @@ static void test_enum_disjoint()
     assert(result == 2);
 }
 
-static void test_enum_single()
+static void test_enum_single(void)
 {
     foo_enum_single_t value = FOO_ENUM_SINGLE_SINGLE;
     foo_enum_single_t result = foo_enum_single_echo(value);
@@ -110,7 +110,7 @@ static void test_enum_single()
     assert(result == 0);
 }
 
-static void test_enum_to_string()
+static void test_enum_to_string(void)
 {
     assert(strcmp("two", foo_enum_zero_to_five_to_string(FOO_ENUM_ZERO_TO_FIVE_TWO)) == 0);
     assert(strcmp("five", foo_enum_disjoint_to_string(FOO_ENUM_DISJOINT_FIVE)) == 0);
@@ -118,7 +118,7 @@ static void test_enum_to_string()
     assert(strcmp("unknown enum_single value", foo_enum_single_to_string((foo_enum_single_t)FOO_ENUM_ZERO_TO_FIVE_FOUR)) == 0);
 }
 
-void enum_tests()
+void enum_tests(void)
 {
     test_enum_zero_to_five();
     test_enum_one_to_six();

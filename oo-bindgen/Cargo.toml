@@ -1,14 +1,36 @@
 [package]
 name = "oo-bindgen"
-version = "0.8.8"
+version = "0.9.0"
 authors = ["Step Function I/O LLC <info@stepfunc.io>"]
-edition = "2021"
+edition = "2024"
 license = "MIT OR Apache-2.0"
 description = "DSL-based binding geneator for C, C++, Java, and C#"
 repository = "https://github.com/stepfunc/oo_bindgen/"
 readme = "../README.md"
 
+[lints.rust]
+unsafe_code = "forbid"
+unreachable_pub = "deny"
+missing_copy_implementations = "deny"
+trivial_casts = "deny"
+trivial_numeric_casts = "deny"
+unused_import_braces = "deny"
+unused_qualifications = "deny"
+elided_lifetimes_in_paths = "deny"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+panic = "deny"
+unimplemented = "deny"
+todo = "deny"
+dbg_macro = "deny"
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+manual_let_else = "deny"
+needless_continue = "deny"
+
 [dependencies]
+anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 dunce = "1.0.1"
 thiserror = "2.0" # jni crate requires this patch version or better for some reason

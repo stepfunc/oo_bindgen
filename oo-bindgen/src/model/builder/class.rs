@@ -9,7 +9,6 @@ pub struct ClassBuilder<'a> {
     static_methods: Vec<StaticMethod<Unvalidated>>,
     async_methods: Vec<FutureMethod<Unvalidated>>,
     doc: Option<Doc<Unvalidated>>,
-    destruction_mode: DestructionMode,
 }
 
 impl<'a> ClassBuilder<'a> {
@@ -23,7 +22,6 @@ impl<'a> ClassBuilder<'a> {
             static_methods: Vec::new(),
             async_methods: Vec::new(),
             doc: None,
-            destruction_mode: DestructionMode::Automatic,
         }
     }
 
@@ -106,40 +104,17 @@ impl<'a> ClassBuilder<'a> {
         Ok(self)
     }
 
-    pub fn custom_destroy<T: IntoName>(mut self, name: T) -> BindResult<Self> {
-        if self.destructor.is_none() {
-            return Err(BindingErrorVariant::NoDestructorForManualDestruction {
-                handle: self.declaration,
-            }
-            .into());
-        }
-
-        self.destruction_mode = DestructionMode::Custom(name.into_name()?);
-        Ok(self)
-    }
-
-    pub fn disposable_destroy(mut self) -> BindResult<Self> {
-        if self.destructor.is_none() {
-            return Err(BindingErrorVariant::NoDestructorForManualDestruction {
-                handle: self.declaration,
-            }
-            .into());
-        }
-
-        self.destruction_mode = DestructionMode::Dispose;
-        Ok(self)
-    }
-
     pub fn build(self) -> BindResult<ClassHandle> {
-        let doc = match self.doc {
-            Some(doc) => doc,
-            None => {
-                return Err(BindingErrorVariant::DocNotDefined {
-                    symbol_name: self.declaration.name.clone(),
-                }
-                .into())
+        let doc = self.doc.ok_or_else(|| BindingErrorVariant::DocNotDefined {
+            symbol_name: self.declaration.name.clone(),
+        })?;
+
+        if self.constructor.is_some() && self.destructor.is_none() {
+            return Err(BindingErrorVariant::ConstructorWithoutDestructor {
+                handle: self.declaration,
             }
-        };
+            .into());
+        }
 
         let handle = Handle::new(Class {
             declaration: self.declaration.clone(),
@@ -149,7 +124,6 @@ impl<'a> ClassBuilder<'a> {
             static_methods: self.static_methods,
             future_methods: self.async_methods,
             doc,
-            destruction_mode: self.destruction_mode,
             settings: self.lib.clone_settings(),
         });
 
@@ -198,5 +172,62 @@ impl<'a> StaticClassBuilder<'a> {
             .add_statement(Statement::StaticClassDefinition(handle.clone()))?;
 
         Ok(handle)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::builder::test_support::library;
+
+    #[test]
+    fn rejects_a_constructor_without_a_destructor() {
+        let mut lib = library();
+        let class = lib.declare_class("thing").unwrap();
+        let constructor = lib
+            .define_constructor(class.clone())
+            .unwrap()
+            .doc("doc")
+            .unwrap()
+            .build()
+            .unwrap();
+        let err = lib
+            .define_class(&class)
+            .unwrap()
+            .constructor(constructor)
+            .unwrap()
+            .doc("doc")
+            .unwrap()
+            .build()
+            .unwrap_err();
+        assert!(matches!(
+            err.inner,
+            BindingErrorVariant::ConstructorWithoutDestructor { ref handle }
+                if handle.name == "thing"
+        ));
+    }
+
+    // a borrowed class has neither, and one that only other functions create has a destructor
+    #[test]
+    fn accepts_a_class_without_a_constructor() {
+        let mut lib = library();
+        let borrowed = lib.declare_class("borrowed").unwrap();
+        lib.define_class(&borrowed)
+            .unwrap()
+            .doc("doc")
+            .unwrap()
+            .build()
+            .unwrap();
+
+        let created = lib.declare_class("created").unwrap();
+        let destructor = lib.define_destructor(created.clone(), "doc").unwrap();
+        lib.define_class(&created)
+            .unwrap()
+            .destructor(destructor)
+            .unwrap()
+            .doc("doc")
+            .unwrap()
+            .build()
+            .unwrap();
     }
 }

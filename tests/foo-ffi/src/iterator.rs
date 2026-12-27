@@ -31,7 +31,7 @@ pub unsafe fn invoke_callback(values: &CStr, callback: ffi::ValuesReceiver) {
 pub unsafe fn string_iterator_next<'a>(
     value: *mut StringIterator,
 ) -> Option<&'a ffi::StringIteratorItem> {
-    if let Some(it) = value.as_mut() {
+    if let Some(it) = unsafe { value.as_mut() } {
         it.next();
         match &it.current {
             Some(val) => Some(val),

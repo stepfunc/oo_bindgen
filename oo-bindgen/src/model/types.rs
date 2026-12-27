@@ -26,6 +26,31 @@ pub enum DurationValue {
     Seconds(u64),
 }
 
+/// The longest default that every language can hold: C++ counts nanoseconds in an `i64`, which is
+/// the narrowest of its `std::chrono` duration, C#'s `TimeSpan` and Java's `Duration`
+const MAX_DEFAULT_DURATION: Duration = Duration::from_nanos(i64::MAX.unsigned_abs());
+
+/// check that a default, which each binding writes as its language's own type, fits in that type
+pub(crate) fn check_default_duration(value: Duration) -> BindResult<()> {
+    if value > MAX_DEFAULT_DURATION {
+        return Err(BindingErrorVariant::DefaultDurationTooLong {
+            value,
+            max: MAX_DEFAULT_DURATION,
+        }
+        .into());
+    }
+    Ok(())
+}
+
+impl From<DurationValue> for Duration {
+    fn from(x: DurationValue) -> Self {
+        match x {
+            DurationValue::Milliseconds(x) => Duration::from_millis(x),
+            DurationValue::Seconds(x) => Duration::from_secs(x),
+        }
+    }
+}
+
 impl From<DurationValue> for DurationType {
     fn from(x: DurationValue) -> Self {
         match x {
@@ -147,6 +172,25 @@ impl From<PrimitiveValue> for Primitive {
             PrimitiveValue::S64(_) => Primitive::S64,
             PrimitiveValue::Float(_) => Primitive::Float,
             PrimitiveValue::Double(_) => Primitive::Double,
+        }
+    }
+}
+
+impl PrimitiveValue {
+    /// the number this value holds, or the bool it holds if it isn't a number
+    pub(crate) fn number(self) -> Result<NumberValue, bool> {
+        match self {
+            PrimitiveValue::Bool(x) => Err(x),
+            PrimitiveValue::U8(x) => Ok(NumberValue::U8(x)),
+            PrimitiveValue::S8(x) => Ok(NumberValue::S8(x)),
+            PrimitiveValue::U16(x) => Ok(NumberValue::U16(x)),
+            PrimitiveValue::S16(x) => Ok(NumberValue::S16(x)),
+            PrimitiveValue::U32(x) => Ok(NumberValue::U32(x)),
+            PrimitiveValue::S32(x) => Ok(NumberValue::S32(x)),
+            PrimitiveValue::U64(x) => Ok(NumberValue::U64(x)),
+            PrimitiveValue::S64(x) => Ok(NumberValue::S64(x)),
+            PrimitiveValue::Float(x) => Ok(NumberValue::Float(x)),
+            PrimitiveValue::Double(x) => Ok(NumberValue::Double(x)),
         }
     }
 }
@@ -277,7 +321,10 @@ impl InitializerValidator for BasicType {
         match self {
             BasicType::Primitive(x) => x.validate_default_value(value),
             BasicType::Duration(dt) => match value {
-                InitializerDefault::Duration(x) => Ok(ValidatedDefaultValue::Duration(*dt, *x)),
+                InitializerDefault::Duration(x) => {
+                    check_default_duration(*x)?;
+                    Ok(ValidatedDefaultValue::Duration(*dt, *x))
+                }
                 _ => Err(BindingErrorVariant::StructInitializerBadValueForType {
                     field_type: "Duration".to_string(),
                     value: value.clone(),
@@ -322,6 +369,14 @@ impl Primitive {
 }
 
 impl BasicType {
+    /// Both kinds of duration have the same type everywhere but in C
+    pub(crate) fn is_same_argument_type(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Duration(_), Self::Duration(_)) => true,
+            _ => self == other,
+        }
+    }
+
     /// get the string representation of the type used in the Rust for the C FFI
     pub(crate) fn get_c_rust_type(&self) -> &str {
         match self {

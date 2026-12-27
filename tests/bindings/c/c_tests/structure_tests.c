@@ -39,14 +39,56 @@ static void check_struct(foo_structure_t* x)
     check_inner_struct(&x->inner_structure);
 }
 
-static void test_struct_init()
+static void test_struct_init(void)
 {
-    foo_empty_interface_t empty = { NULL };
+    foo_empty_interface_t empty = { 0 };
     foo_structure_t test = foo_structure_init(foo_inner_structure_init(empty));
     check_struct(&test);
 }
 
-void structure_tests()
+static void test_static_full_initializer(void)
+{
+    int ctx = 0;
+    foo_initializer_listener_t listener = { .ctx = &ctx };
+    foo_static_only_t x = foo_static_only_create(1, 2, listener);
+    assert(x.first == 1);
+    assert(x.second == 2);
+    assert(x.listener.ctx == &ctx);
+}
+
+static void test_static_and_normal_full_initializers(void)
+{
+    int ctx = 0;
+    foo_initializer_listener_t listener = { .ctx = &ctx };
+
+    foo_static_and_normal_t x = foo_static_and_normal_create(1, 2, listener);
+    assert(x.first == 1);
+    assert(x.second == 2);
+    assert(x.listener.ctx == &ctx);
+
+    foo_static_and_normal_t y = foo_static_and_normal_init(3, 4, listener);
+    assert(y.first == 3);
+    assert(y.second == 4);
+    assert(y.listener.ctx == &ctx);
+}
+
+static void test_two_normal_initializers(void)
+{
+    foo_two_normal_t x = foo_two_normal_init("cert.pem", "key.pem", "secret");
+    assert(strcmp("cert.pem", x.certificate) == 0);
+    assert(strcmp("key.pem", x.private_key) == 0);
+    assert(strcmp("secret", x.password) == 0);
+
+    foo_two_normal_t y = foo_two_normal_without_password("cert.pem", "key.pem");
+    assert(strcmp("cert.pem", y.certificate) == 0);
+    assert(strcmp("key.pem", y.private_key) == 0);
+    assert(strcmp("", y.password) == 0);
+}
+
+void structure_tests(void)
 {
     test_struct_init();
+    test_static_full_initializer();
+    test_static_and_normal_full_initializers();
+    test_two_normal_initializers();
 }

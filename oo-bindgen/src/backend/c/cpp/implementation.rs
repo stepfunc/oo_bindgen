@@ -1,3 +1,5 @@
+use anyhow::anyhow;
+use std::collections::HashSet;
 use std::path::Path;
 
 use crate::backend::*;
@@ -6,6 +8,7 @@ use crate::model::*;
 use crate::backend::c::cpp::conversion::*;
 use crate::backend::c::cpp::formatting::*;
 use crate::backend::c::ctype::CType;
+use crate::backend::c::literal::cpp_number;
 
 pub(crate) fn generate_cpp_file(lib: &Library, path: &Path) -> FormattingResult<()> {
     // Open the file
@@ -16,6 +19,23 @@ pub(crate) fn generate_cpp_file(lib: &Library, path: &Path) -> FormattingResult<
     f.writeln(&format!("#include \"{}.h\"", lib.settings.name))?;
     f.writeln(&format!("#include \"{}.hpp\"", lib.settings.name))?;
     f.newline()?;
+    f.writeln("#include <cstring>")?;
+    f.writeln("#include <stdexcept>")?;
+    f.writeln("#include <string>")?;
+    // only callbacks report failures, and an unused function in an anonymous namespace warns
+    let reports_callback_failures = lib.untyped_interfaces().any(|x| !x.callbacks.is_empty());
+    if reports_callback_failures {
+        f.writeln("#include <cstdio>")?;
+        f.writeln("#include <exception>")?;
+    }
+    f.newline()?;
+    let checks_version = version_checked_functions(lib);
+    if !checks_version.is_empty() {
+        write_version_check(&mut f, lib)?;
+    }
+    if reports_callback_failures {
+        write_callback_failure_reporter(&mut f)?;
+    }
 
     namespace(&mut f, &lib.settings.c_ffi_prefix, |f| {
         write_friend_classes(lib, f)
@@ -43,7 +63,7 @@ pub(crate) fn generate_cpp_file(lib: &Library, path: &Path) -> FormattingResult<
         write_collection_class_definitions(lib, f)?;
 
         // C++ wrappers around native functions that get used in class methods
-        write_function_wrappers(lib, f)?;
+        write_function_wrappers(lib, &checks_version, f)?;
 
         // collection class constructors destructors that call the functions wrappers
         write_collection_class_implementations(lib, f)?;
@@ -52,7 +72,7 @@ pub(crate) fn generate_cpp_file(lib: &Library, path: &Path) -> FormattingResult<
         write_api_implementation(lib, f)
     })?;
 
-    Ok(())
+    f.finish()
 }
 
 fn write_collection_class_definitions(lib: &Library, f: &mut dyn Printer) -> FormattingResult<()> {
@@ -189,12 +209,31 @@ fn write_friend_classes(lib: &Library, f: &mut dyn Printer) -> FormattingResult<
     Ok(())
 }
 
-fn write_function_wrappers(lib: &Library, f: &mut dyn Printer) -> FormattingResult<()> {
+/// the functions whose C++ wrappers check the library's version: all but the destructors, which
+/// can't throw, and the version itself, which must stay readable after a mismatch
+fn version_checked_functions(lib: &Library) -> HashSet<&Name> {
+    let unchecked: HashSet<&Name> = lib
+        .classes()
+        .filter_map(|class| class.destructor.as_ref())
+        .map(|destructor| &destructor.function.name)
+        .chain(lib.collections().map(|col| &col.delete_func.name))
+        .collect();
+    lib.functions()
+        .map(|func| &func.name)
+        .filter(|name| !unchecked.contains(name) && **name != VERSION_FUNCTION)
+        .collect()
+}
+
+fn write_function_wrappers(
+    lib: &Library,
+    checks_version: &HashSet<&Name>,
+    f: &mut dyn Printer,
+) -> FormattingResult<()> {
     f.writeln("// C++ wrappers around native functions that do argument conversion and map errors to exceptions")?;
     f.writeln("// We don't convert the return type here as there are nuances that require it to be converted at the call site")?;
     namespace(f, "fn", |f| {
         for func in lib.functions() {
-            write_function_wrapper(f, func)?;
+            write_function_wrapper(f, func, checks_version.contains(&func.name))?;
         }
         Ok(())
     })?;
@@ -362,18 +401,7 @@ where
 fn get_default_value(default: &ValidatedDefaultValue) -> String {
     match default {
         ValidatedDefaultValue::Bool(x) => x.to_string(),
-        ValidatedDefaultValue::Number(x) => match x {
-            NumberValue::U8(x) => x.to_string(),
-            NumberValue::S8(x) => x.to_string(),
-            NumberValue::U16(x) => x.to_string(),
-            NumberValue::S16(x) => x.to_string(),
-            NumberValue::U32(x) => x.to_string(),
-            NumberValue::S32(x) => x.to_string(),
-            NumberValue::U64(x) => x.to_string(),
-            NumberValue::S64(x) => x.to_string(),
-            NumberValue::Float(x) => format!("{x}f"),
-            NumberValue::Double(x) => x.to_string(),
-        },
+        ValidatedDefaultValue::Number(x) => cpp_number(x),
         ValidatedDefaultValue::Duration(_, x) => {
             format!("std::chrono::milliseconds({})", x.as_millis())
         }
@@ -412,12 +440,7 @@ where
                 for (field, last) in st.fields.iter().with_last() {
                     let value = match con.values.iter().find(|x| x.name == field.name) {
                         None => {
-                            let argument = if field.field_type.is_move_type() {
-                                std_move(field.name.clone())
-                            } else {
-                                field.name.to_string()
-                            };
-                            format!("{}({})", field.name, argument)
+                            format!("{}({})", field.name, transform_field(field))
                         }
                         Some(default) => {
                             format!("{}({})", field.name, get_default_value(&default.value))
@@ -444,7 +467,7 @@ where
                 indented(f, |f| {
                     for (field, last) in st.fields.iter().with_last() {
                         let value = match con.values.iter().find(|x| x.name == field.name) {
-                            None => field.name.to_string(),
+                            None => transform_field(field),
                             Some(iv) => get_default_value(&iv.value),
                         };
                         if last {
@@ -661,6 +684,18 @@ fn transform_arg(arg: &Arg<FunctionArgument, Validated>) -> String {
     }
 }
 
+/// pass on an argument that holds the value of a field, moving it if its type can't be copied
+fn transform_field<T>(field: &StructField<T, Validated>) -> String
+where
+    T: StructFieldType + TypeInfo,
+{
+    if field.field_type.is_move_type() {
+        std_move(field.name.clone())
+    } else {
+        field.name.to_string()
+    }
+}
+
 fn cpp_function_arg_invocation(args: &[Arg<FunctionArgument, Validated>]) -> String {
     args.iter()
         .map(transform_arg)
@@ -670,10 +705,73 @@ fn cpp_function_arg_invocation(args: &[Arg<FunctionArgument, Validated>]) -> Str
 
 const RETURN_VALUE: &str = "_oo_bindgen_return_value";
 
+/// Throw if an interface passed by `unique_ptr` is null
+///
+/// Every one is checked before any is converted: converting releases it to native code, so one
+/// released before another turned out to be null would leak.
+fn write_null_interface_checks(
+    f: &mut dyn Printer,
+    func: &Function<Validated>,
+) -> FormattingResult<()> {
+    for arg in &func.arguments {
+        match &arg.arg_type {
+            FunctionArgument::Interface(x) if x.is_move_type() => {
+                write_null_interface_check(f, &arg.name)?;
+            }
+            FunctionArgument::Struct(x) => write_struct_interface_checks(f, x, &arg.name)?,
+            FunctionArgument::Basic(_)
+            | FunctionArgument::String(_)
+            | FunctionArgument::Collection(_)
+            | FunctionArgument::StructRef(_)
+            | FunctionArgument::ClassRef(_)
+            | FunctionArgument::Interface(_) => {}
+        }
+    }
+    Ok(())
+}
+
+/// Check each interface in the struct at `path`
+fn write_struct_interface_checks(
+    f: &mut dyn Printer,
+    value: &UniversalOr<FunctionArgStructField>,
+    path: &str,
+) -> FormattingResult<()> {
+    // a universal struct can't hold an interface
+    let UniversalOr::Specific(value) = value else {
+        return Ok(());
+    };
+    for field in &value.fields {
+        let path = format!("{path}.{}", field.name);
+        match &field.field_type {
+            FunctionArgStructField::Interface(_) => write_null_interface_check(f, &path)?,
+            FunctionArgStructField::Struct(x) => write_struct_interface_checks(f, x, &path)?,
+            FunctionArgStructField::Basic(_) | FunctionArgStructField::String(_) => {}
+        }
+    }
+    Ok(())
+}
+
+fn write_null_interface_check(f: &mut dyn Printer, path: &str) -> FormattingResult<()> {
+    f.writeln(&format!("if(!{path})"))?;
+    blocked(f, |f| {
+        f.writeln(&format!("throw std::invalid_argument(\"{path} is null\");"))
+    })
+}
+
 fn write_function_wrapper(
     f: &mut dyn Printer,
     func: &Handle<Function<Validated>>,
+    check_version: bool,
 ) -> FormattingResult<()> {
+    fn write_return(f: &mut dyn Printer, ret: &FunctionReturnValue) -> FormattingResult<()> {
+        let return_value = if ret.transform_in_wrapper() {
+            ret.to_cpp_return_value(RETURN_VALUE.to_string())
+        } else {
+            RETURN_VALUE.to_string()
+        };
+        f.writeln(&format!("return {return_value};"))
+    }
+
     fn write_error_check(f: &mut dyn Printer, err: &ErrorType<Validated>) -> FormattingResult<()> {
         let c_success_variant = &format!(
             "{}_{}_{}",
@@ -756,48 +854,38 @@ fn write_function_wrapper(
     ))?;
 
     blocked(f, |f| {
+        if check_version {
+            f.writeln("oo_bindgen_check_version();")?;
+        }
         let c_func_name = func.to_c_type();
+        write_null_interface_checks(f, func)?;
         write_shadowed_conversions(f, func)?;
-        match func.error_type.get() {
-            None => match &func.return_type.get_value() {
-                None => {
-                    f.writeln(&format!("{c_func_name}("))?;
-                    indented(f, |f| write_args(f, func, false))?;
-                    f.writeln(");")
-                }
-                Some(t) => {
-                    f.writeln(&format!("const auto {RETURN_VALUE} = {c_func_name}("))?;
-                    indented(f, |f| write_args(f, func, false))?;
-                    f.writeln(");")?;
-                    let return_value = if t.transform_in_wrapper() {
-                        t.to_cpp_return_value(RETURN_VALUE.to_string())
-                    } else {
-                        RETURN_VALUE.to_string()
-                    };
-                    f.writeln(&format!("return {return_value};"))
-                }
-            },
-            Some(err) => match &func.return_type.get_value() {
-                None => {
-                    f.writeln(&format!("const auto _error = {c_func_name}("))?;
-                    indented(f, |f| write_args(f, func, false))?;
-                    f.writeln(");")?;
-                    write_error_check(f, err)
-                }
-                Some(t) => {
-                    f.writeln(&format!("{} {};", t.to_c_type(), RETURN_VALUE))?;
-                    f.writeln(&format!("const auto _error =  {c_func_name}("))?;
-                    indented(f, |f| write_args(f, func, true))?;
-                    f.writeln(");")?;
-                    write_error_check(f, err)?;
-                    let return_value = if t.transform_in_wrapper() {
-                        t.to_cpp_return_value(RETURN_VALUE.to_string())
-                    } else {
-                        RETURN_VALUE.to_string()
-                    };
-                    f.writeln(&format!("return {return_value};"))
-                }
-            },
+        match func.get_signature_type() {
+            SignatureType::NoErrorNoReturn => {
+                f.writeln(&format!("{c_func_name}("))?;
+                indented(f, |f| write_args(f, func, false))?;
+                f.writeln(");")
+            }
+            SignatureType::NoErrorWithReturn(ret, _) => {
+                f.writeln(&format!("const auto {RETURN_VALUE} = {c_func_name}("))?;
+                indented(f, |f| write_args(f, func, false))?;
+                f.writeln(");")?;
+                write_return(f, &ret)
+            }
+            SignatureType::ErrorNoReturn(err) => {
+                f.writeln(&format!("const auto _error = {c_func_name}("))?;
+                indented(f, |f| write_args(f, func, false))?;
+                f.writeln(");")?;
+                write_error_check(f, &err)
+            }
+            SignatureType::ErrorWithReturn(err, ret, _) => {
+                f.writeln(&format!("{} {};", ret.to_c_type(), RETURN_VALUE))?;
+                f.writeln(&format!("const auto _error =  {c_func_name}("))?;
+                indented(f, |f| write_args(f, func, true))?;
+                f.writeln(");")?;
+                write_error_check(f, &err)?;
+                write_return(f, &ret)
+            }
         }
     })?;
     f.newline()
@@ -829,7 +917,13 @@ fn write_conversions(
             write_iterator_construct_helper(f, x)?;
             write_iterator_to_native_helper(f, x)
         }
-        _ => Ok(()),
+        Statement::Constants(_)
+        | Statement::StructDeclaration(_)
+        | Statement::ErrorType(_)
+        | Statement::ClassDeclaration(_)
+        | Statement::StaticClassDefinition(_)
+        | Statement::CollectionDeclaration(_)
+        | Statement::FunctionDefinition(_) => Ok(()),
     }
 }
 
@@ -923,16 +1017,12 @@ where
             f.writeln(&format!("return {cpp_type}("))?;
             indented(f, |f| {
                 for (field, last) in handle.fields().with_last() {
-                    let value = if field.field_type.is_move_type() {
-                        format!("std::move({})", field.name)
-                    } else {
-                        field.name.to_string()
-                    };
+                    let value = transform_field(field);
 
                     if last {
                         f.writeln(&value)?;
                     } else {
-                        f.writeln(&format!("{},", &value))?;
+                        f.writeln(&format!("{},", value))?;
                     }
                 }
                 Ok(())
@@ -1010,7 +1100,9 @@ where
     };
 
     let c_type = handle.to_c_type();
-    f.writeln(&format!("static {c_type} to_native({value_type} value)"))?;
+    // not static: a struct only passed out of the library never converts to native, and clang
+    // warns about an unused function with internal linkage even when it is inline
+    f.writeln(&format!("inline {c_type} to_native({value_type} value)"))?;
     blocked(f, |f| {
         f.writeln(&format!("return {c_type} {{"))?;
         indented(f, |f| {
@@ -1234,35 +1326,124 @@ fn write_callback_function(
         cb.return_type.to_c_type()
     ))?;
     indented(f, |f| {
-        for arg in &cb.arguments {
-            if arg.arg_type.requires_shadow_parameter() {
-                f.writeln(&format!(
-                    "auto _{} = {};",
-                    arg.name,
-                    arg.arg_type.to_cpp_callback_argument(arg.name.to_string())
-                ))?;
+        // an exception that unwinds into native code is undefined behavior
+        f.writeln("try {")?;
+        indented(f, |f| {
+            for arg in &cb.arguments {
+                if arg.arg_type.requires_shadow_parameter() {
+                    f.writeln(&format!(
+                        "auto _{} = {};",
+                        arg.name,
+                        arg.arg_type.to_cpp_callback_argument(arg.name.to_string())
+                    ))?;
+                }
             }
-        }
 
-        let function = format!("reinterpret_cast<{}*>(ctx)->{}", cpp_type, cb.name);
-        match &cb.return_type.get_value() {
-            None => {
-                f.writeln(&format!("{function}("))?;
-                indented(f, |f| write_invocation_lines(f, cb))?;
-                f.writeln(");")
+            let function = format!("reinterpret_cast<{}*>(ctx)->{}", cpp_type, cb.name);
+            match &cb.return_type.get_value() {
+                None => {
+                    f.writeln(&format!("{function}("))?;
+                    indented(f, |f| write_invocation_lines(f, cb))?;
+                    f.writeln(");")
+                }
+                Some(t) => {
+                    f.writeln(&format!("auto _cpp_return = {function}("))?;
+                    indented(f, |f| write_invocation_lines(f, cb))?;
+                    f.writeln(");")?;
+                    f.writeln(&format!(
+                        "return {};",
+                        t.to_native_callback_return_value("_cpp_return".to_string())
+                    ))
+                }
             }
-            Some(t) => {
-                f.writeln(&format!("auto _cpp_return = {function}("))?;
-                indented(f, |f| write_invocation_lines(f, cb))?;
-                f.writeln(");")?;
-                f.writeln(&format!(
-                    "return {};",
-                    t.to_native_callback_return_value("_cpp_return".to_string())
-                ))
-            }
-        }
+        })?;
+        write_callback_catch(f, interface, cb)
     })?;
     f.writeln("},")
+}
+
+/// write the function that reports a callback that threw
+///
+/// Its name contains `oo_bindgen`, which schema names can't, so no callback parameter shadows it.
+/// throw on the first call into a library whose version differs from the headers', as the C# and
+/// Java bindings do when they load it
+fn write_version_check(f: &mut dyn Printer, lib: &Library) -> FormattingResult<()> {
+    let version_function = format!("{}_{VERSION_FUNCTION}", lib.settings.c_ffi_prefix);
+    let version_macro = format!(
+        "{}_VERSION_STRING",
+        lib.settings.c_ffi_prefix.to_uppercase()
+    );
+    f.writeln("namespace {")?;
+    f.newline()?;
+    f.writeln("void oo_bindgen_check_version()")?;
+    blocked(f, |f| {
+        f.writeln("// the loaded library can't change, so compare once")?;
+        f.writeln(&format!(
+            "static const bool matches = std::strcmp({version_function}(), {version_macro}) == 0;"
+        ))?;
+        f.writeln("if (!matches) {")?;
+        indented(f, |f| {
+            f.writeln(&format!(
+                "throw std::runtime_error(std::string(\"{} version mismatch: the headers are \" {version_macro} \" but the loaded library is \") + {version_function}());",
+                lib.settings.name
+            ))
+        })?;
+        f.writeln("}")
+    })?;
+    f.newline()?;
+    f.writeln("}")?;
+    f.newline()
+}
+
+fn write_callback_failure_reporter(f: &mut dyn Printer) -> FormattingResult<()> {
+    f.writeln("namespace {")?;
+    f.newline()?;
+    f.writeln(
+        "void oo_bindgen_report_callback_failure(const char* callback, const char* what) noexcept",
+    )?;
+    blocked(f, |f| {
+        f.writeln("if (what) {")?;
+        indented(f, |f| {
+            f.writeln("std::fprintf(stderr, \"C++ callback %s failed: %s\\n\", callback, what);")
+        })?;
+        f.writeln("} else {")?;
+        indented(f, |f| {
+            f.writeln("std::fprintf(stderr, \"C++ callback %s failed with an unknown exception\\n\", callback);")
+        })?;
+        f.writeln("}")
+    })?;
+    f.newline()?;
+    f.writeln("}")?;
+    f.newline()
+}
+
+/// close the `try` of a callback, printing the exception and returning the callback's fallback
+fn write_callback_catch(
+    f: &mut dyn Printer,
+    interface: &Handle<Interface<Validated>>,
+    cb: &CallbackFunction<Validated>,
+) -> FormattingResult<()> {
+    let name = format!("{}::{}", interface.core_cpp_type(), cb.name);
+
+    f.writeln("} catch (const std::exception& _ex) {")?;
+    indented(f, |f| {
+        f.writeln(&format!(
+            "oo_bindgen_report_callback_failure(\"{name}\", _ex.what());"
+        ))
+    })?;
+    f.writeln("} catch (...) {")?;
+    indented(f, |f| {
+        f.writeln(&format!(
+            "oo_bindgen_report_callback_failure(\"{name}\", nullptr);"
+        ))
+    })?;
+    f.writeln("}")?;
+    if let Some(t) = cb.return_type.get_value() {
+        let value = callback_fallback_c(&cb.fallback, &t.to_c_type())
+            .ok_or_else(|| anyhow!("callback {name} returns a value but has no fallback"))?;
+        f.writeln(&format!("return {value};"))?;
+    }
+    Ok(())
 }
 
 fn write_cpp_interface_to_native_conversion(

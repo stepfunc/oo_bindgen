@@ -1,9 +1,5 @@
-use std::fmt::Formatter;
-use std::fs;
-use std::io::Write;
-use std::path::Path;
+use anyhow::anyhow;
 use std::path::PathBuf;
-use std::process::Command;
 
 use crate::backend::*;
 use crate::model::*;
@@ -18,10 +14,15 @@ mod doc;
 mod formatting;
 mod helpers;
 mod interface;
+mod literal;
 mod structure;
 mod wrappers;
 
 pub(crate) const NATIVE_FUNCTIONS_CLASSNAME: &str = "NativeFunctions";
+
+/// The class whose `ThrowIfUndefined` has an overload for each enum. No schema name can contain
+/// "oo_bindgen"
+pub(crate) const ENUM_CHECK_CLASSNAME: &str = "OoBindgenEnumCheck";
 
 /// Map from Rust platform to a .NET platform string
 ///
@@ -49,43 +50,8 @@ fn dotnet_platform_string(platform: &Platform) -> Option<&'static str> {
     }
 }
 
-/// Target framework - affects runtime compatible and allowed language features
-///
-/// Default C# versions for different targets specified here:
-///
-/// <https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/configure-language-version>
-///
-#[derive(Debug, Copy, Clone, clap::ValueEnum)]
-pub(crate) enum TargetFramework {
-    /// .NET Standard 2.0 - Compatible with .NET Framework 4.6.1 -> 4.8
-    /// Defaults to C# 7.3
-    NetStandard2_0,
-    /// .NET Standard 2.1 - NOT compatible with any .NET Framework
-    /// Defaults to C# 8.0
-    NetStandard2_1,
-}
-
-impl std::fmt::Display for TargetFramework {
-    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{self:?}")
-    }
-}
-
-impl TargetFramework {
-    pub(crate) fn get_target_framework_str(&self) -> &'static str {
-        match self {
-            TargetFramework::NetStandard2_0 => "netstandard2.0",
-            TargetFramework::NetStandard2_1 => "netstandard2.1",
-        }
-    }
-
-    pub(crate) fn supports_default_interface_methods(&self) -> bool {
-        match self {
-            TargetFramework::NetStandard2_0 => false,
-            TargetFramework::NetStandard2_1 => true,
-        }
-    }
-}
+/// The generated library's target framework, which also sets its C# version (12)
+const TARGET_FRAMEWORK: &str = "net8.0";
 
 pub(crate) struct DotnetBindgenConfig {
     pub(crate) output_dir: PathBuf,
@@ -93,7 +59,6 @@ pub(crate) struct DotnetBindgenConfig {
     pub(crate) extra_files: Vec<PathBuf>,
     pub(crate) platforms: PlatformLocations,
     pub(crate) generate_doxygen: bool,
-    pub(crate) target_framework: TargetFramework,
 }
 
 pub(crate) fn generate_dotnet_bindings(
@@ -103,7 +68,6 @@ pub(crate) fn generate_dotnet_bindings(
     logged::create_dir_all(&config.output_dir)?;
 
     generate_csproj(lib, config)?;
-    generate_targets_scripts(lib, config)?;
     generate_native_functions(lib, config)?;
     generate_constants(lib, config)?;
     generate_structs(lib, config)?;
@@ -131,7 +95,8 @@ fn generate_helpers(lib: &Library, config: &DotnetBindgenConfig) -> FormattingRe
     let mut f = FilePrinter::new(filename)?;
 
     print_license(&mut f, &lib.info.license_description)?;
-    f.writeln(include_str!("../../../static/dotnet/Helpers.cs"))
+    f.writeln(include_str!("../../../static/dotnet/Helpers.cs"))?;
+    f.finish()
 }
 
 fn generate_csproj(lib: &Library, config: &DotnetBindgenConfig) -> FormattingResult<()> {
@@ -144,10 +109,17 @@ fn generate_csproj(lib: &Library, config: &DotnetBindgenConfig) -> FormattingRes
     f.writeln("<Project Sdk=\"Microsoft.NET.Sdk\">")?;
     f.writeln("  <PropertyGroup>")?;
     f.writeln(&format!(
-        "    <TargetFramework>{}</TargetFramework>",
-        config.target_framework.get_target_framework_str()
+        "    <TargetFramework>{TARGET_FRAMEWORK}</TargetFramework>"
     ))?;
 
+    f.writeln("    <Nullable>enable</Nullable>")?;
+    // native adapters hold function pointers to their callbacks
+    f.writeln("    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>")?;
+    // native calls are source-generated, so applications can trim the library and compile it ahead of time
+    f.writeln("    <IsAotCompatible>true</IsAotCompatible>")?;
+    f.writeln("    <IsTrimmable>true</IsTrimmable>")?;
+    // the generated code must be nullable-correct, since its annotations are the library's API
+    f.writeln("    <WarningsAsErrors>$(WarningsAsErrors);Nullable</WarningsAsErrors>")?;
     f.writeln("    <GenerateDocumentationFile>true</GenerateDocumentationFile>")?;
     f.writeln("    <IncludeSymbols>true</IncludeSymbols>")?; // Include symbols
     f.writeln("    <SymbolPackageFormat>snupkg</SymbolPackageFormat>")?; // Use new file format
@@ -183,7 +155,7 @@ fn generate_csproj(lib: &Library, config: &DotnetBindgenConfig) -> FormattingRes
     f.writeln("    <RepositoryType>git</RepositoryType>")?;
     f.writeln(&format!(
         "    <PackageLicenseFile>{}</PackageLicenseFile>",
-        lib.info.license_path.file_name().unwrap().to_string_lossy()
+        file_name(&lib.info.license_path)?.to_string_lossy()
     ))?;
     f.writeln("  </PropertyGroup>")?;
     f.newline()?;
@@ -192,24 +164,16 @@ fn generate_csproj(lib: &Library, config: &DotnetBindgenConfig) -> FormattingRes
     // Include each compiled FFI lib
     for p in config.platforms.iter() {
         let ps = dotnet_platform_string(&p.platform)
-            .unwrap_or_else(|| panic!("No RID mapped for Rust target: {}", p.platform));
+            .ok_or_else(|| anyhow!("No RID mapped for Rust target: {}", p.platform))?;
         let filename = p.platform.bin_filename(config.ffi_name);
         let filepath = dunce::canonicalize(p.location.join(&filename))?;
         f.writeln(&format!("    <Content Include=\"{}\" Link=\"{}\" Pack=\"true\" PackagePath=\"runtimes/{}/native\" CopyToOutputDirectory=\"PreserveNewest\" />", filepath.to_string_lossy(), filename, ps))?;
     }
 
-    // Include the target files to force the copying of DLLs of NuGet packages on .NET Framework
-    // See https://github.com/stepfunc/dnp3/issues/147
-    f.writeln(&format!("    <Content Include=\"build/net45/{}.targets\" Pack=\"true\" PackagePath=\"build/net45/\" />", lib.settings.name))?;
-    f.writeln(&format!("    <Content Include=\"buildTransitive/net45/{}.targets\" Pack=\"true\" PackagePath=\"buildTransitive/net45/\" />", lib.settings.name))?;
-
     f.writeln("  </ItemGroup>")?;
 
     // Dependencies and files to include
     f.writeln("  <ItemGroup>")?;
-    f.writeln(
-        "    <PackageReference Include=\"System.Collections.Immutable\" Version=\"1.7.1\" />",
-    )?;
     f.writeln(&format!(
         "    <None Include=\"{}\" Pack=\"true\" PackagePath=\"\" />",
         dunce::canonicalize(&lib.info.license_path)?.to_string_lossy()
@@ -222,70 +186,8 @@ fn generate_csproj(lib: &Library, config: &DotnetBindgenConfig) -> FormattingRes
     }
     f.writeln("  </ItemGroup>")?;
 
-    f.writeln("</Project>")
-}
-
-fn generate_targets_scripts(lib: &Library, config: &DotnetBindgenConfig) -> FormattingResult<()> {
-    // The target file is used to automatically copy the DLL to the build directory when using
-    // .NET Framework (Windows only). In .NET Core or .NET 5/6, the DLLs are automatically
-    // loaded from the appropriate runtime/*/native directory.
-    // This solution is based on gRPC library.
-    // We only support x64 Platform and .NET Framework 4.5 or higher.
-    // See https://github.com/stepfunc/dnp3/issues/147
-
-    // Main target file
-    {
-        let mut filename = config.output_dir.clone();
-        filename.push("build");
-        filename.push("net45");
-
-        fs::create_dir_all(&filename)?;
-
-        filename.push(lib.settings.name.to_string());
-        filename.set_extension("targets");
-        let mut f = FilePrinter::new(filename)?;
-
-        f.writeln("<?xml version=\"1.0\" encoding=\"utf-8\"?>")?;
-        f.writeln("<Project ToolsVersion=\"4.0\" xmlns=\"http://schemas.microsoft.com/developer/msbuild/2003\">")?;
-        f.writeln("  <ItemGroup>")?;
-
-        for p in config.platforms.iter() {
-            if let Some(ps) = dotnet_platform_string(&p.platform) {
-                if p.platform.target_os == OS::Windows && p.platform.target_arch == Arch::X86_64 {
-                    f.writeln(&format!("    <Content Condition=\"'$(Platform)' == 'x64'\" Include=\"$(MSBuildThisFileDirectory)../../runtimes/{}/native/{}\" Link=\"{}\" CopyToOutputDirectory=\"Always\" Visible=\"false\" NuGetPackageId=\"{}\" />", ps, p.platform.bin_filename(config.ffi_name), p.platform.bin_filename(config.ffi_name), lib.settings.name))?;
-                } else if p.platform.target_os == OS::Windows && p.platform.target_arch == Arch::X86
-                {
-                    f.writeln(&format!("    <Content Condition=\"'$(Platform)' == 'x86'\" Include=\"$(MSBuildThisFileDirectory)../../runtimes/{}/native/{}\" Link=\"{}\" CopyToOutputDirectory=\"Always\" Visible=\"false\" NuGetPackageId=\"{}\" />", ps, p.platform.bin_filename(config.ffi_name), p.platform.bin_filename(config.ffi_name), lib.settings.name))?;
-                }
-            }
-        }
-
-        f.writeln("  </ItemGroup>")?;
-        f.writeln("</Project>")?;
-    }
-
-    // Transistive target file (simply points to the main one)
-    {
-        let mut filename = config.output_dir.clone();
-        filename.push("buildTransitive");
-        filename.push("net45");
-
-        fs::create_dir_all(&filename)?;
-
-        filename.push(lib.settings.name.to_string());
-        filename.set_extension("targets");
-        let mut f = FilePrinter::new(filename)?;
-
-        f.writeln("<?xml version=\"1.0\" encoding=\"utf-8\"?>")?;
-        f.writeln("<Project ToolsVersion=\"4.0\" xmlns=\"http://schemas.microsoft.com/developer/msbuild/2003\">")?;
-        f.writeln(&format!(
-            "  <Import Project=\"$(MSBuildThisFileDirectory)../../build/net45/{}.targets\" />",
-            lib.settings.name
-        ))?;
-        f.writeln("</Project>")?;
-    }
-
-    Ok(())
+    f.writeln("</Project>")?;
+    f.finish()
 }
 
 fn generate_native_functions(lib: &Library, config: &DotnetBindgenConfig) -> FormattingResult<()> {
@@ -294,7 +196,8 @@ fn generate_native_functions(lib: &Library, config: &DotnetBindgenConfig) -> For
     filename.set_extension("cs");
     let mut f = FilePrinter::new(filename)?;
 
-    wrappers::generate_native_functions_class(&mut f, lib, config)
+    wrappers::generate_native_functions_class(&mut f, lib, config)?;
+    f.finish()
 }
 
 fn generate_constants(lib: &Library, config: &DotnetBindgenConfig) -> FormattingResult<()> {
@@ -306,6 +209,7 @@ fn generate_constants(lib: &Library, config: &DotnetBindgenConfig) -> Formatting
         let mut f = FilePrinter::new(filename)?;
 
         generate_constant_set(&mut f, constants, lib)?;
+        f.finish()?;
     }
 
     Ok(())
@@ -320,6 +224,7 @@ fn generate_structs(lib: &Library, config: &DotnetBindgenConfig) -> FormattingRe
         let mut f = FilePrinter::new(filename)?;
 
         structure::generate(&mut f, lib, st)?;
+        f.finish()?;
     }
 
     Ok(())
@@ -334,6 +239,7 @@ fn generate_enums(lib: &Library, config: &DotnetBindgenConfig) -> FormattingResu
         let mut f = FilePrinter::new(filename)?;
 
         generate_enum(&mut f, native_enum, lib)?;
+        f.finish()?;
     }
 
     Ok(())
@@ -348,6 +254,7 @@ fn generate_exceptions(lib: &Library, config: &DotnetBindgenConfig) -> Formattin
         let mut f = FilePrinter::new(filename)?;
 
         generate_exception(&mut f, err, lib)?;
+        f.finish()?;
     }
 
     Ok(())
@@ -422,6 +329,36 @@ fn generate_enum(
                 ))?;
             }
             Ok(())
+        })?;
+        f.newline()?;
+        generate_enum_check(f, native_enum)
+    })
+}
+
+/// C# can cast any integer to an enum, but the native library panics on a value that isn't a
+/// variant, which ends the process
+fn generate_enum_check(
+    f: &mut dyn Printer,
+    native_enum: &Handle<Enum<Validated>>,
+) -> FormattingResult<()> {
+    let enum_name = native_enum.name.camel_case();
+    f.writeln(&format!(
+        "internal static partial class {ENUM_CHECK_CLASSNAME}"
+    ))?;
+    blocked(f, |f| {
+        f.writeln(&format!("internal static void ThrowIfUndefined({enum_name} value, [global::System.Runtime.CompilerServices.CallerArgumentExpression(\"value\")] string? name = null)"))?;
+        blocked(f, |f| {
+            f.writeln("switch (value)")?;
+            blocked(f, |f| {
+                for variant in &native_enum.variants {
+                    f.writeln(&format!("case {enum_name}.{}:", variant.name.camel_case()))?;
+                }
+                indented(f, |f| f.writeln("return;"))?;
+                f.writeln("default:")?;
+                indented(f, |f| {
+                    f.writeln(&format!("throw new global::System.ArgumentOutOfRangeException(name, value, \"Undefined value for enum '{enum_name}'\");"))
+                })
+            })
         })
     })
 }
@@ -470,6 +407,7 @@ fn generate_classes(lib: &Library, config: &DotnetBindgenConfig) -> FormattingRe
         let mut f = FilePrinter::new(filename)?;
 
         class::generate(&mut f, class, lib)?;
+        f.finish()?;
     }
 
     for class in lib.static_classes() {
@@ -480,6 +418,7 @@ fn generate_classes(lib: &Library, config: &DotnetBindgenConfig) -> FormattingRe
         let mut f = FilePrinter::new(filename)?;
 
         class::generate_static(&mut f, class, lib)?;
+        f.finish()?;
     }
 
     Ok(())
@@ -493,7 +432,8 @@ fn generate_interfaces(lib: &Library, config: &DotnetBindgenConfig) -> Formattin
         filename.set_extension("cs");
         let mut f = FilePrinter::new(filename)?;
 
-        interface::generate(&mut f, interface, lib, config.target_framework)?;
+        interface::generate(&mut f, interface, lib)?;
+        f.finish()?;
     }
 
     Ok(())
@@ -508,6 +448,7 @@ fn generate_iterator_helpers(lib: &Library, config: &DotnetBindgenConfig) -> For
         let mut f = FilePrinter::new(filename)?;
 
         helpers::generate_iterator_helpers(&mut f, iter, lib)?;
+        f.finish()?;
     }
 
     Ok(())
@@ -525,6 +466,7 @@ fn generate_collection_helpers(
         let mut f = FilePrinter::new(filename)?;
 
         helpers::generate_collection_helpers(&mut f, coll, lib)?;
+        f.finish()?;
     }
 
     Ok(())
@@ -549,16 +491,17 @@ fn print_imports(f: &mut dyn Printer) -> FormattingResult<()> {
 fn generate_doxygen(lib: &Library, config: &DotnetBindgenConfig) -> FormattingResult<()> {
     // Copy doxygen awesome in target directory
     let doxygen_awesome = include_str!("../../../static/doxygen-awesome.css");
-    fs::write(
+    logged::write(
         config.output_dir.join("doxygen-awesome.css"),
         doxygen_awesome,
     )?;
 
     // Write the logo file
-    fs::write(config.output_dir.join("logo.png"), lib.info.logo_png)?;
+    logged::write(config.output_dir.join("logo.png"), lib.info.logo_png)?;
 
     run_doxygen(
         &config.output_dir,
+        ".NET documentation",
         &[
             &format!("PROJECT_NAME = {} (.NET API)", lib.settings.name),
             &format!("PROJECT_NUMBER = {}", lib.version),
@@ -578,26 +521,6 @@ fn generate_doxygen(lib: &Library, config: &DotnetBindgenConfig) -> FormattingRe
             "HTML_COLORSTYLE_GAMMA = 113",
         ],
     )?;
-
-    Ok(())
-}
-
-fn run_doxygen(cwd: &Path, config_lines: &[&str]) -> FormattingResult<()> {
-    let mut command = Command::new("doxygen")
-        .current_dir(cwd)
-        .arg("-")
-        .stdin(std::process::Stdio::piped())
-        .spawn()?;
-
-    {
-        let stdin = command.stdin.as_mut().unwrap();
-
-        for line in config_lines {
-            stdin.write_all(&format!("{line}\n").into_bytes())?;
-        }
-    }
-
-    command.wait()?;
 
     Ok(())
 }

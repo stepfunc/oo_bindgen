@@ -1,8 +1,5 @@
-use std::fs;
-use std::io::Write;
-use std::path::Path;
+use anyhow::Context;
 use std::path::PathBuf;
-use std::process::Command;
 
 use crate::backend::*;
 use crate::model::*;
@@ -12,6 +9,7 @@ mod ctype;
 mod doc;
 mod formatting;
 mod header;
+mod literal;
 
 pub(crate) struct CBindgenConfig {
     pub(crate) output_dir: PathBuf,
@@ -62,12 +60,10 @@ pub(crate) fn generate_c_package(lib: &Library, config: &CBindgenConfig) -> Form
     // Copy extra files
     logged::copy(
         &lib.info.license_path,
-        config
-            .output_dir
-            .join(lib.info.license_path.file_name().unwrap()),
+        config.output_dir.join(file_name(&lib.info.license_path)?),
     )?;
     for path in &config.extra_files {
-        logged::copy(path, config.output_dir.join(path.file_name().unwrap()))?;
+        logged::copy(path, config.output_dir.join(file_name(path)?))?;
     }
 
     // Generate doxygen (if asked)
@@ -81,20 +77,21 @@ pub(crate) fn generate_c_package(lib: &Library, config: &CBindgenConfig) -> Form
 fn generate_doxygen(lib: &Library, config: &CBindgenConfig) -> FormattingResult<()> {
     // Copy doxygen awesome in target directory
     let doxygen_awesome = include_str!("../../../static/doxygen-awesome.css");
-    fs::write(
+    logged::write(
         config.output_dir.join("doxygen-awesome.css"),
         doxygen_awesome,
     )?;
 
     // Write the logo file
-    fs::write(config.output_dir.join("logo.png"), lib.info.logo_png)?;
+    logged::write(config.output_dir.join("logo.png"), lib.info.logo_png)?;
 
     let include_path = "include";
 
     // Build C documentation
-    fs::create_dir_all(config.output_dir.join("doc").join("c"))?;
+    logged::create_dir_all(config.output_dir.join("doc").join("c"))?;
     run_doxygen(
         &config.output_dir,
+        "C documentation",
         &[
             &format!("PROJECT_NAME = {} (C API)", lib.settings.name),
             &format!("PROJECT_NUMBER = {}", lib.version),
@@ -119,9 +116,10 @@ fn generate_doxygen(lib: &Library, config: &CBindgenConfig) -> FormattingResult<
     )?;
 
     // Build C++ documentation
-    fs::create_dir_all(config.output_dir.join("doc").join("cpp"))?;
+    logged::create_dir_all(config.output_dir.join("doc").join("cpp"))?;
     run_doxygen(
         &config.output_dir,
+        "C++ documentation",
         &[
             &format!("PROJECT_NAME = {} (C++ API)", lib.settings.name),
             &format!("PROJECT_NUMBER = {}", lib.version),
@@ -141,26 +139,6 @@ fn generate_doxygen(lib: &Library, config: &CBindgenConfig) -> FormattingResult<
             "HTML_COLORSTYLE_GAMMA = 113",
         ],
     )?;
-
-    Ok(())
-}
-
-fn run_doxygen(cwd: &Path, config_lines: &[&str]) -> FormattingResult<()> {
-    let mut command = Command::new("doxygen")
-        .current_dir(cwd)
-        .arg("-")
-        .stdin(std::process::Stdio::piped())
-        .spawn()?;
-
-    {
-        let stdin = command.stdin.as_mut().unwrap();
-
-        for line in config_lines {
-            stdin.write_all(&format!("{line}\n").into_bytes())?;
-        }
-    }
-
-    command.wait()?;
 
     Ok(())
 }
@@ -213,7 +191,7 @@ fn generate_cmake_config(
     let (first, others) = platform_locations
         .locations
         .split_first()
-        .expect("there must be at least one target");
+        .context("the C package needs at least one target")?;
 
     // first check that the target triple is defined
     f.writeln(&format!("if(NOT {rust_target_var})"))?;
@@ -309,5 +287,5 @@ fn generate_cmake_config(
     })?;
     f.writeln("endif()")?;
 
-    Ok(())
+    f.finish()
 }

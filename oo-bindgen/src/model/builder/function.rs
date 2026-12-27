@@ -64,6 +64,18 @@ impl<'a> FunctionBuilder<'a> {
     }
 
     pub fn build(self) -> BindResult<FunctionHandle> {
+        // an iterator's next function returns null after the last item; no other function's
+        // bindings handle a struct returned by reference
+        if self.function_type != FunctionCategory::IteratorNext
+            && let Some(FunctionReturnValue::StructRef(x)) = self.return_type.get_value()
+        {
+            return Err(BindingErrorVariant::FunctionReturnsStructReference {
+                function_name: self.name,
+                struct_name: x.untyped().name.clone(),
+            }
+            .into());
+        }
+
         let handle = Handle::new(Function {
             name: self.name,
             category: self.function_type,
@@ -313,5 +325,145 @@ impl<'a> FutureMethodBuilder<'a> {
             future,
             native_function: method.native_function,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::builder::test_support::library;
+
+    fn point(lib: &mut LibraryBuilder) -> (UniversalStructDeclaration, UniversalStructHandle) {
+        let declaration = lib.declare_universal_struct("point").unwrap();
+        let handle = lib
+            .define_universal_struct(declaration.clone())
+            .unwrap()
+            .doc("doc")
+            .unwrap()
+            .add("x", Primitive::S32, "x")
+            .unwrap()
+            .end_fields()
+            .unwrap()
+            .build()
+            .unwrap();
+        (declaration, handle)
+    }
+
+    #[test]
+    fn rejects_returning_a_struct_by_reference() {
+        let mut lib = library();
+        let (declaration, _) = point(&mut lib);
+        let err = lib
+            .define_function("get_point")
+            .unwrap()
+            .returns(
+                FunctionReturnValue::StructRef(UniversalDeclarationOr::Universal(declaration)),
+                "point",
+            )
+            .unwrap()
+            .doc("doc")
+            .unwrap()
+            .build()
+            .unwrap_err();
+        assert!(matches!(
+            err.inner,
+            BindingErrorVariant::FunctionReturnsStructReference { .. }
+        ));
+    }
+
+    /// declare and define a struct with one field, of the type `field`
+    fn argument_struct<T: Into<FunctionArgStructField>>(
+        lib: &mut LibraryBuilder,
+        name: &str,
+        field: T,
+    ) -> FunctionArgStructHandle {
+        let declaration = lib.declare_function_argument_struct(name).unwrap();
+        lib.define_function_argument_struct(declaration)
+            .unwrap()
+            .doc("doc")
+            .unwrap()
+            .add("value", field, "value")
+            .unwrap()
+            .end_fields()
+            .unwrap()
+            .build()
+            .unwrap()
+    }
+
+    /// a struct whose nested struct holds a callback interface
+    fn struct_with_nested_interface(lib: &mut LibraryBuilder) -> FunctionArgStructHandle {
+        let listener = lib
+            .define_interface("listener", "listener")
+            .unwrap()
+            .build_async()
+            .unwrap();
+        let inner = argument_struct(lib, "inner", listener);
+        argument_struct(lib, "outer", inner)
+    }
+
+    fn library_with_function<T: Into<FunctionArgument>>(
+        mut lib: LibraryBuilder,
+        arg: T,
+    ) -> BindResult<Library> {
+        lib.define_function("use_struct")?
+            .param("count", Primitive::U32, "count")?
+            .param("value", arg, "value")?
+            .doc("doc")?
+            .build()?;
+        lib.build()
+    }
+
+    #[test]
+    fn rejects_a_reference_to_a_struct_whose_nested_struct_holds_an_interface() {
+        let mut lib = library();
+        let outer = struct_with_nested_interface(&mut lib);
+        let Err(err) = library_with_function(lib, outer.declaration.clone()) else {
+            panic!("a reference to a struct that holds an interface should be rejected");
+        };
+        assert!(matches!(
+            err.inner,
+            BindingErrorVariant::StructReferenceHoldsInterface { ref function_name, ref struct_name }
+                if function_name == "use_struct" && struct_name == "outer"
+        ));
+    }
+
+    #[test]
+    fn accepts_a_reference_to_a_struct_that_holds_no_interface() {
+        let mut lib = library();
+        let value = argument_struct(&mut lib, "plain", Primitive::U32);
+        library_with_function(lib, value.declaration.clone()).unwrap();
+    }
+
+    #[test]
+    fn accepts_a_struct_that_holds_an_interface_by_value() {
+        let mut lib = library();
+        let outer = struct_with_nested_interface(&mut lib);
+        library_with_function(lib, outer).unwrap();
+    }
+
+    #[test]
+    fn rejects_a_malformed_doc_reference() {
+        let mut lib = library();
+        lib.define_function("bad_doc")
+            .unwrap()
+            .doc("see {nope}")
+            .unwrap()
+            .build()
+            .unwrap();
+        let Err(err) = lib.build() else {
+            panic!("a malformed doc reference should fail the build");
+        };
+        assert!(matches!(
+            err.inner,
+            BindingErrorVariant::DocMalformedReference { ref symbol_name, ref text }
+                if symbol_name == "bad_doc" && text == "{nope}"
+        ));
+    }
+
+    #[test]
+    fn iterator_returns_a_struct_by_reference() {
+        let mut lib = library();
+        let (_, point) = point(&mut lib);
+        lib.define_iterator("point_iterator", point).unwrap();
     }
 }

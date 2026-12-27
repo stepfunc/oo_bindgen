@@ -27,6 +27,12 @@ namespace foo.Tests
         }
 
         [Fact]
+        public void ReturnsValueFromFunctionWithoutArguments()
+        {
+            Assert.Equal(42u, ClassWithPassword.GetMagicNumber());
+        }
+
+        [Fact]
         public void ValidatePasswordThrowsOnBadPassword()
         {
             Assert.Throws<MyException>(() => ClassWithPassword.ValidatePassword("hi!"));

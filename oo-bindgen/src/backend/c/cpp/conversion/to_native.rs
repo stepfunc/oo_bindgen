@@ -8,8 +8,10 @@ pub(crate) trait ToNative {
 impl ToNative for DurationType {
     fn to_native(&self, expr: String) -> String {
         match self {
-            DurationType::Milliseconds => format!("::convert::to_milli_sec_u64({expr})"),
-            DurationType::Seconds => format!("::convert::to_sec_u64({expr})"),
+            DurationType::Milliseconds => {
+                format!("::convert::to_u64<std::chrono::milliseconds>({expr})")
+            }
+            DurationType::Seconds => format!("::convert::to_u64<std::chrono::seconds>({expr})"),
         }
     }
 }

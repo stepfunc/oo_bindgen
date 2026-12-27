@@ -6,13 +6,36 @@ pub(crate) trait ConvertToNative {
     fn convert_to_native(&self, from: &str) -> Option<String>;
     /// Cleanup the native type
     fn cleanup_native(&self, from: &str) -> Option<String>;
+    /// When to convert the value among its siblings
+    fn conversion_order(&self) -> ConversionOrder {
+        ConversionOrder::First
+    }
+}
+
+/// The order in which the arguments of a call, or the fields of a struct, are converted
+///
+/// Converting an interface allocates a `GCHandle` that only native code frees, so it leaks if a later
+/// conversion throws, for example a collection whose enumerator throws. Creating the handle itself
+/// doesn't throw.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum ConversionOrder {
+    /// holds no interface
+    First,
+    /// a struct that holds an interface, whose other fields can still throw
+    StructWithInterface,
+    /// an interface
+    Interface,
 }
 
 impl ConvertToNative for DurationType {
     fn convert_to_native(&self, from: &str) -> Option<String> {
         match self {
-            Self::Milliseconds => Some(format!("(ulong){from}.TotalMilliseconds")),
-            Self::Seconds => Some(format!("(ulong){from}.TotalSeconds")),
+            Self::Milliseconds => Some(format!(
+                "global::Helpers.TimeSpanConversion.ToCount({from}, global::System.TimeSpan.TicksPerMillisecond)"
+            )),
+            Self::Seconds => Some(format!(
+                "global::Helpers.TimeSpanConversion.ToCount({from}, global::System.TimeSpan.TicksPerSecond)"
+            )),
         }
     }
 
@@ -122,6 +145,10 @@ where
         Some(format!("new I{name}NativeAdapter({inner_transform})"))
     }
 
+    fn conversion_order(&self) -> ConversionOrder {
+        ConversionOrder::Interface
+    }
+
     fn cleanup_native(&self, _from: &str) -> Option<String> {
         None
     }
@@ -176,6 +203,16 @@ impl ConvertToNative for FunctionArgStructField {
             FunctionArgStructField::Struct(x) => x.cleanup_native(from),
         }
     }
+
+    fn conversion_order(&self) -> ConversionOrder {
+        match self {
+            FunctionArgStructField::Interface(x) => x.inner.conversion_order(),
+            FunctionArgStructField::Struct(x) => x.conversion_order(),
+            FunctionArgStructField::Basic(_) | FunctionArgStructField::String(_) => {
+                ConversionOrder::First
+            }
+        }
+    }
 }
 
 impl ConvertToNative for UniversalStructField {
@@ -220,6 +257,18 @@ impl ConvertToNative for FunctionArgument {
             FunctionArgument::Interface(x) => x.cleanup_native(from),
         }
     }
+
+    fn conversion_order(&self) -> ConversionOrder {
+        match self {
+            FunctionArgument::Interface(x) => x.conversion_order(),
+            FunctionArgument::Struct(x) => x.conversion_order(),
+            FunctionArgument::Basic(_)
+            | FunctionArgument::String(_)
+            | FunctionArgument::Collection(_)
+            | FunctionArgument::StructRef(_)
+            | FunctionArgument::ClassRef(_) => ConversionOrder::First,
+        }
+    }
 }
 
 impl ConvertToNative for CallbackReturnValue {
@@ -252,23 +301,33 @@ impl ConvertToNative for UniversalOr<FunctionArgStructField> {
             UniversalOr::Universal(x) => x.cleanup_native(from),
         }
     }
+
+    fn conversion_order(&self) -> ConversionOrder {
+        match self {
+            UniversalOr::Specific(x) => {
+                if x.fields
+                    .iter()
+                    .any(|field| field.field_type.conversion_order() != ConversionOrder::First)
+                {
+                    ConversionOrder::StructWithInterface
+                } else {
+                    ConversionOrder::First
+                }
+            }
+            UniversalOr::Universal(_) => ConversionOrder::First,
+        }
+    }
 }
 
+/// A struct passed by reference is converted like one passed by value. The native function takes a
+/// pointer to the converted struct, which is freed after the call
 impl ConvertToNative for StructDeclarationHandle {
     fn convert_to_native(&self, from: &str) -> Option<String> {
-        Some(format!(
-            "{}Native.ToNativeRef({})",
-            self.name.camel_case(),
-            from
-        ))
+        Some(format!("{}Native.ToNative({from})", self.name.camel_case()))
     }
 
     fn cleanup_native(&self, from: &str) -> Option<String> {
-        Some(format!(
-            "{}Native.NativeRefCleanup({});",
-            self.name.camel_case(),
-            from
-        ))
+        Some(format!("{from}.Dispose();"))
     }
 }
 

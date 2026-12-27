@@ -1,4 +1,5 @@
 pub(crate) use callback_arg_type::*;
+pub(crate) use constant::*;
 pub(crate) use core_type::*;
 pub(crate) use function_arg_type::*;
 pub(crate) use function_return_type::*;
@@ -14,6 +15,7 @@ pub(crate) use to_native_struct_field::*;
 pub(crate) use type_info::*;
 
 mod callback_arg_type;
+mod constant;
 mod core_type;
 mod function_arg_type;
 mod function_return_type;

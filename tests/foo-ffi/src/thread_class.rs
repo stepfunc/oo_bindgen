@@ -1,14 +1,14 @@
 use crate::ffi::{AddHandler, MathIsBroken};
 use std::thread::JoinHandle;
 
+type Reply = Box<dyn FnOnce(Result<u32, crate::ffi::MathIsBroken>) + Send + Sync + 'static>;
+
 enum Message {
     Update(u32),
-    Add(
-        u32,
-        Box<dyn FnOnce(Result<u32, crate::ffi::MathIsBroken>) + Send + Sync + 'static>,
-    ),
+    Add(u32, Reply),
     QueueAddError(crate::ffi::MathIsBroken),
     DropAdd,
+    HoldAdd,
     Operation(crate::ffi::Operation),
     Stop,
 }
@@ -17,6 +17,9 @@ struct ThreadData {
     value: u32,
     error_queue: Vec<crate::ffi::MathIsBroken>,
     drop_add: bool,
+    hold_add: bool,
+    // completed with `Dropped` when the thread ends
+    held: Vec<Reply>,
     receiver: crate::ffi::ValueChangeListener,
     rx: std::sync::mpsc::Receiver<Message>,
 }
@@ -51,6 +54,9 @@ fn run(mut data: ThreadData) {
                 if data.drop_add {
                     // we don't reply at all, we just let the promise drop
                     data.drop_add = false;
+                } else if data.hold_add {
+                    data.hold_add = false;
+                    data.held.push(reply);
                 } else if let Some(err) = data.error_queue.pop() {
                     reply(Err(err));
                 } else {
@@ -70,6 +76,9 @@ fn run(mut data: ThreadData) {
             Message::DropAdd => {
                 data.drop_add = true;
             }
+            Message::HoldAdd => {
+                data.hold_add = true;
+            }
         }
     }
 }
@@ -83,6 +92,8 @@ pub(crate) fn thread_class_create(
         value,
         error_queue: Default::default(),
         drop_add: false,
+        hold_add: false,
+        held: Vec::new(),
         receiver,
         rx,
     };
@@ -93,12 +104,12 @@ pub(crate) fn thread_class_create(
 
 pub(crate) unsafe fn thread_class_destroy(instance: *mut ThreadClass) {
     if !instance.is_null() {
-        drop(Box::from_raw(instance));
+        drop(unsafe { Box::from_raw(instance) });
     }
 }
 
 pub(crate) unsafe fn thread_class_update(instance: *mut ThreadClass, value: u32) {
-    if let Some(x) = instance.as_ref() {
+    if let Some(x) = unsafe { instance.as_ref() } {
         x.tx.send(Message::Update(value)).unwrap()
     }
 }
@@ -119,7 +130,7 @@ impl sfio_promise::FutureType<Result<u32, crate::ffi::MathIsBroken>> for AddHand
 pub(crate) unsafe fn thread_class_add(instance: *mut ThreadClass, value: u32, handler: AddHandler) {
     let promise = sfio_promise::wrap(handler);
 
-    if let Some(x) = instance.as_ref() {
+    if let Some(x) = unsafe { instance.as_ref() } {
         x.tx.send(Message::Add(value, Box::new(|res| promise.complete(res))))
             .unwrap()
     }
@@ -129,7 +140,7 @@ pub(crate) unsafe fn thread_class_execute(
     instance: *mut ThreadClass,
     operation: crate::ffi::Operation,
 ) {
-    if let Some(x) = instance.as_ref() {
+    if let Some(x) = unsafe { instance.as_ref() } {
         x.tx.send(Message::Operation(operation)).unwrap()
     }
 }
@@ -138,13 +149,19 @@ pub(crate) unsafe fn thread_class_queue_error(
     instance: *mut ThreadClass,
     err: crate::ffi::MathIsBroken,
 ) {
-    if let Some(x) = instance.as_ref() {
+    if let Some(x) = unsafe { instance.as_ref() } {
         x.tx.send(Message::QueueAddError(err)).unwrap()
     }
 }
 
 pub(crate) unsafe fn thread_class_drop_next_add(instance: *mut crate::ThreadClass) {
-    if let Some(x) = instance.as_ref() {
+    if let Some(x) = unsafe { instance.as_ref() } {
         x.tx.send(Message::DropAdd).unwrap()
+    }
+}
+
+pub(crate) unsafe fn thread_class_hold_next_add(instance: *mut crate::ThreadClass) {
+    if let Some(x) = unsafe { instance.as_ref() } {
+        x.tx.send(Message::HoldAdd).unwrap()
     }
 }

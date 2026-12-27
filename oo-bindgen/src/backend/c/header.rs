@@ -3,6 +3,7 @@ use std::path::Path;
 use crate::backend::c::ctype::*;
 use crate::backend::c::doc::*;
 use crate::backend::c::formatting::*;
+use crate::backend::c::literal::c_number;
 use crate::backend::*;
 use crate::model::*;
 
@@ -19,6 +20,13 @@ pub(crate) fn generate_c_header(lib: &Library, path: &Path) -> FormattingResult<
 
     // Header guard
     f.writeln("#pragma once")?;
+    f.newline()?;
+
+    // standard headers can't be included inside the `extern "C"` block, where C++'s <math.h>
+    // would declare its overloads and templates with C linkage
+    f.writeln("#include <math.h>")?;
+    f.writeln("#include <stdbool.h>")?;
+    f.writeln("#include <stdint.h>")?;
     f.newline()?;
 
     // C++ guard
@@ -42,11 +50,6 @@ pub(crate) fn generate_c_header(lib: &Library, path: &Path) -> FormattingResult<
             "#define {}_VERSION_STRING \"{}\"",
             uppercase_name, lib.version
         ))?;
-        f.newline()?;
-
-        // Standard includes needed
-        f.writeln("#include <stdbool.h>")?;
-        f.writeln("#include <stdint.h>")?;
         f.newline()?;
 
         doxygen(f, |f| {
@@ -96,13 +99,18 @@ pub(crate) fn generate_c_header(lib: &Library, path: &Path) -> FormattingResult<
                 Statement::ClassDeclaration(handle) => write_class_declaration(f, handle, lib)?,
                 Statement::FunctionDefinition(handle) => write_function(f, handle)?,
                 Statement::InterfaceDefinition(handle) => write_interface(f, handle.untyped())?,
-                _ => (),
+                Statement::ErrorType(_)
+                | Statement::ClassDefinition(_)
+                | Statement::StaticClassDefinition(_)
+                | Statement::IteratorDeclaration(_)
+                | Statement::CollectionDeclaration(_) => (),
             }
             f.newline()?;
         }
 
         Ok(())
-    })
+    })?;
+    f.finish()
 }
 
 fn write_constants_definition(
@@ -145,8 +153,8 @@ where
 
     doxygen(f, |f| doxygen_print(f, &doc))?;
 
-    // Write the struct definition
-    f.writeln(&format!("typedef struct {}", handle.to_c_type()))?;
+    // the declaration already wrote the typedef, which C99 doesn't allow twice
+    f.writeln(&format!("struct {}", handle.to_c_type()))?;
     f.writeln("{")?;
     indented(f, |f| {
         for element in &handle.fields {
@@ -167,7 +175,7 @@ where
         }
         Ok(())
     })?;
-    f.writeln(&format!("}} {};", handle.to_c_type()))?;
+    f.writeln("};")?;
 
     // user should never try to initialize opaque structs, so don't suggest this is OK
     if handle.visibility != Visibility::Private {
@@ -184,19 +192,8 @@ where
 fn get_default_value(default: &ValidatedDefaultValue) -> String {
     match default {
         ValidatedDefaultValue::Bool(x) => x.to_string(),
-        ValidatedDefaultValue::Number(x) => match x {
-            NumberValue::U8(x) => x.to_string(),
-            NumberValue::S8(x) => x.to_string(),
-            NumberValue::U16(x) => x.to_string(),
-            NumberValue::S16(x) => x.to_string(),
-            NumberValue::U32(x) => x.to_string(),
-            NumberValue::S32(x) => x.to_string(),
-            NumberValue::U64(x) => x.to_string(),
-            NumberValue::S64(x) => x.to_string(),
-            NumberValue::Float(x) => format!("{x}f"),
-            NumberValue::Double(x) => x.to_string(),
-        },
-        ValidatedDefaultValue::Duration(t, x) => t.get_value_string(*x),
+        ValidatedDefaultValue::Number(x) => c_number(x),
+        ValidatedDefaultValue::Duration(t, x) => format!("{}ull", t.get_value_string(*x)),
         ValidatedDefaultValue::Enum(x, variant) => {
             format!(
                 "{}_{}_{}",
@@ -208,10 +205,8 @@ fn get_default_value(default: &ValidatedDefaultValue) -> String {
         ValidatedDefaultValue::String(x) => format!("\"{x}\""),
         ValidatedDefaultValue::DefaultStruct(handle, _, name) => {
             format!(
-                "{}_{}_{}()",
-                &handle.settings().c_ffi_prefix,
-                handle.name(),
-                name
+                "{}()",
+                initializer_function(handle.settings(), handle.name(), name)
             )
         }
     }
@@ -238,6 +233,15 @@ fn get_default_value_doc(default: &ValidatedDefaultValue) -> String {
             format!("Default @ref {}", handle.to_c_type())
         }
     }
+}
+
+/// name of the C function that the header defines for an initializer of a public struct
+pub(crate) fn initializer_function(
+    settings: &LibrarySettings,
+    struct_name: &Name,
+    initializer: &Name,
+) -> String {
+    format!("{}_{struct_name}_{initializer}", settings.c_ffi_prefix)
 }
 
 fn write_struct_initializer<T>(
@@ -279,19 +283,17 @@ where
         Ok(())
     })?;
 
-    let params = handle
-        .fields()
-        .filter(|f| !initializer.values.iter().any(|cf| cf.name == f.name))
-        .map(|el| format!("{} {}", el.field_type.to_c_type(), el.name))
-        .collect::<Vec<String>>()
-        .join(", ");
+    let params = c_parameter_list(
+        handle
+            .initializer_args(initializer.clone())
+            .map(|el| format!("{} {}", el.field_type.to_c_type(), el.name)),
+    );
 
+    // inline: an unused static function in a header warns in every file that includes it
     f.writeln(&format!(
-        "static {} {}_{}_{}({})",
+        "static inline {} {}({})",
         handle.to_c_type(),
-        handle.declaration.inner.settings.c_ffi_prefix,
-        handle.name(),
-        initializer.name,
+        initializer_function(handle.settings(), handle.name(), &initializer.name),
         params
     ))?;
 
@@ -348,7 +350,7 @@ fn write_enum_definition(
         f.writeln("@returns String representation")
     })?;
     f.writeln(&format!(
-        "static const char* {}_{}_to_string({} value)",
+        "static inline const char* {}_{}_to_string({} value)",
         handle.settings.c_ffi_prefix,
         handle.name,
         handle.to_c_type()
@@ -466,41 +468,37 @@ fn write_function(
 ) -> FormattingResult<()> {
     write_function_docs(f, handle)?;
 
-    if let Some(error_type) = &handle.error_type.get() {
-        f.writeln(&format!(
-            "{} {}_{}(",
-            error_type.inner.to_c_type(),
-            &handle.settings.c_ffi_prefix,
-            handle.name
-        ))?;
-    } else {
-        f.writeln(&format!(
-            "{} {}_{}(",
-            handle.return_type.to_c_type(),
-            &handle.settings.c_ffi_prefix,
-            handle.name
-        ))?;
-    }
+    // a function that can fail returns its error and passes any value out
+    let (return_type, out_param) = match handle.get_signature_type() {
+        SignatureType::NoErrorNoReturn | SignatureType::NoErrorWithReturn(..) => {
+            (handle.return_type.to_c_type(), None)
+        }
+        SignatureType::ErrorNoReturn(err) => (err.inner.to_c_type(), None),
+        SignatureType::ErrorWithReturn(err, ret, _) => (
+            err.inner.to_c_type(),
+            Some(format!("{}* out", ret.to_c_type())),
+        ),
+    };
 
-    f.write(
-        &handle
+    let params = c_parameter_list(
+        handle
             .arguments
             .iter()
             .map(|param| format!("{} {}", param.arg_type.to_c_type(), param.name))
-            .collect::<Vec<String>>()
-            .join(", "),
-    )?;
+            .chain(out_param),
+    );
 
-    if handle.error_type.is_some() {
-        if let Some(x) = &handle.return_type.get_value() {
-            if !handle.arguments.is_empty() {
-                f.write(", ")?;
-                f.write(&format!("{}* out", x.to_c_type()))?;
-            }
-        }
+    f.writeln(&format!("{return_type} {}({params});", handle.to_c_type()))
+}
+
+/// before C23, an empty parameter list declares a function with unspecified parameters
+fn c_parameter_list(params: impl Iterator<Item = String>) -> String {
+    let params: Vec<String> = params.collect();
+    if params.is_empty() {
+        "void".to_string()
+    } else {
+        params.join(", ")
     }
-
-    f.write(");")
 }
 
 pub(crate) fn callback_parameters(func: &CallbackFunction<Validated>) -> String {

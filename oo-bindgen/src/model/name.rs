@@ -250,8 +250,8 @@ lazy_static! {
 
 const RUST_KEYWORDS: &[&str] = &[
     "abstract", "as", "async", "await", "become", "box", "break", "const", "continue", "crate",
-    "do", "dyn", "else", "enum", "extern", "false", "final", "fn", "for", "if", "impl", "in",
-    "let", "loop", "macro", "match", "mod", "move", "mut", "override", "priv", "pub", "ref",
+    "do", "dyn", "else", "enum", "extern", "false", "final", "fn", "for", "gen", "if", "impl",
+    "in", "let", "loop", "macro", "match", "mod", "move", "mut", "override", "priv", "pub", "ref",
     "return", "self", "Self", "static", "struct", "super", "trait", "true", "try", "type",
     "typeof", "unsafe", "unsized", "use", "virtual", "where", "while", "yield",
 ];
@@ -262,6 +262,14 @@ const C_KEYWORDS: &[&str] = &[
     "signed", "sizeof", "static", "struct", "switch", "typedef", "union", "unsigned", "void",
     "volatile", "while",
 ];
+
+/// macros of the C standard library that some implementations expand to expressions, e.g. MSVC
+/// defines `stderr` as `(__acrt_iob_func(2))`, so they can't be used as identifiers in C or C++
+const C_LIBRARY_MACROS: &[&str] = &["stdin", "stdout", "stderr", "errno"];
+
+/// `java.lang` types that generated Java names without qualifying them, which a schema type of the
+/// same name in the library's package would shadow
+const JAVA_LANG_TYPES: &[&str] = &["runnable", "throwable"];
 
 const CPP_KEYWORDS: &[&str] = &[
     "alignas",
@@ -523,11 +531,19 @@ impl KeywordMap {
             map.insert(x, (x, "C"));
         }
 
+        for x in C_LIBRARY_MACROS {
+            map.insert(x, (x, "C"));
+        }
+
         for x in CPP_KEYWORDS {
             map.insert(x, (x, "C++"));
         }
 
         for x in JAVA_KEYWORDS {
+            map.insert(x, (x, "Java"));
+        }
+
+        for x in JAVA_LANG_TYPES {
             map.insert(x, (x, "Java"));
         }
 
@@ -571,6 +587,14 @@ mod tests {
         assert_eq!(
             Name::create("box").err().unwrap().error,
             NameError::reserved_identifier("box", "Rust")
+        );
+        assert_eq!(
+            Name::create("stderr").err().unwrap().error,
+            NameError::reserved_identifier("stderr", "C")
+        );
+        assert_eq!(
+            Name::create("runnable").err().unwrap().error,
+            NameError::reserved_identifier("runnable", "Java")
         );
     }
 

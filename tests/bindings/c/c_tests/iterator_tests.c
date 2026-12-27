@@ -42,7 +42,7 @@ void on_chunks(foo_chunk_iterator_t* it, void* ctx)
     assert(foo_chunk_iterator_next(it) == NULL);
 }
 
-void test_callback_with_iterator()
+void test_callback_with_iterator(void)
 {
     int invoked_count = 0;
 
@@ -56,7 +56,7 @@ void test_callback_with_iterator()
     assert(invoked_count == 1);
 }
 
-void test_double_iterator_with_lifetime()
+void test_double_iterator_with_lifetime(void)
 {
     int invoked_count = 0;
     foo_chunk_receiver_t receiver = {
@@ -69,7 +69,7 @@ void test_double_iterator_with_lifetime()
     assert(invoked_count == 1);
 }
 
-void iterator_tests()
+void iterator_tests(void)
 {
     test_callback_with_iterator();
     test_double_iterator_with_lifetime();

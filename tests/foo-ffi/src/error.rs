@@ -16,6 +16,10 @@ pub(crate) fn get_special_value(password: &CStr) -> std::result::Result<u32, cra
     }
 }
 
+pub(crate) fn get_magic_number() -> std::result::Result<u32, crate::ffi::MyError> {
+    Ok(SPECIAL_VALUE)
+}
+
 pub(crate) fn validate_password(password: &CStr) -> std::result::Result<(), crate::ffi::MyError> {
     if password.to_str()? == PASSWORD {
         Ok(())
@@ -30,6 +34,13 @@ pub(crate) fn echo_password(password: &CStr) -> std::result::Result<&CStr, crate
     } else {
         Err(crate::ffi::MyError::BadPassword)
     }
+}
+
+pub(crate) fn check_credentials(
+    _callback: crate::ffi::CallbackInterface,
+    credentials: crate::ffi::Credentials,
+) -> std::result::Result<(), crate::ffi::MyError> {
+    validate_password(credentials.password())
 }
 
 pub(crate) fn class_with_password_create(
@@ -47,7 +58,7 @@ pub(crate) fn class_with_password_create(
 pub(crate) unsafe fn class_with_password_get_special_value(
     instance: *mut crate::ClassWithPassword,
 ) -> Result<u32, crate::ffi::MyError> {
-    match instance.as_ref() {
+    match unsafe { instance.as_ref() } {
         Some(x) => Ok(x.value),
         None => Err(crate::ffi::MyError::NullArgument),
     }
@@ -55,7 +66,7 @@ pub(crate) unsafe fn class_with_password_get_special_value(
 
 pub(crate) unsafe fn class_with_password_destroy(instance: *mut crate::ClassWithPassword) {
     if !instance.is_null() {
-        drop(Box::from_raw(instance));
+        drop(unsafe { Box::from_raw(instance) });
     }
 }
 

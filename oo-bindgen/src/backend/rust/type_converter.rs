@@ -4,9 +4,6 @@ use crate::model::*;
 trait TypeConversion {
     fn convert_to_c(&self, f: &mut dyn Printer, from: &str, to: &str) -> FormattingResult<()>;
     fn convert_from_c(&self, f: &mut dyn Printer, from: &str, to: &str) -> FormattingResult<()>;
-    fn is_unsafe(&self) -> bool {
-        false
-    }
 }
 
 pub(crate) enum TypeConverter {
@@ -47,16 +44,6 @@ impl TypeConverter {
             TypeConverter::Duration(x) => x.convert_from_c(f, from, to),
         }
     }
-
-    pub(crate) fn is_unsafe(&self) -> bool {
-        match self {
-            TypeConverter::String(x) => x.is_unsafe(),
-            TypeConverter::ValidatedEnum(x) => x.is_unsafe(),
-            TypeConverter::UnvalidatedEnum(x) => x.is_unsafe(),
-            TypeConverter::Struct(x) => x.is_unsafe(),
-            TypeConverter::Duration(x) => x.is_unsafe(),
-        }
-    }
 }
 
 impl TypeConversion for StringType {
@@ -65,11 +52,9 @@ impl TypeConversion for StringType {
     }
 
     fn convert_from_c(&self, f: &mut dyn Printer, from: &str, to: &str) -> FormattingResult<()> {
-        f.writeln(&format!("{to}std::ffi::CStr::from_ptr({from})"))
-    }
-
-    fn is_unsafe(&self) -> bool {
-        true
+        f.writeln(&format!(
+            "{to}unsafe {{ std::ffi::CStr::from_ptr({from}) }}"
+        ))
     }
 }
 
@@ -94,14 +79,18 @@ impl TypeConversion for StructDeclarationHandle {
     }
 
     fn convert_from_c(&self, f: &mut dyn Printer, from: &str, to: &str) -> FormattingResult<()> {
-        f.writeln(&format!("{to}{from}.as_ref()"))
+        f.writeln(&format!("{to}unsafe {{ {from}.as_ref() }}"))
     }
 }
 
 impl TypeConversion for DurationType {
     fn convert_to_c(&self, f: &mut dyn Printer, from: &str, to: &str) -> FormattingResult<()> {
         match self {
-            DurationType::Milliseconds => f.writeln(&format!("{to}{from}.as_millis() as u64")),
+            // saturates, since `as_millis` returns a `u128`; qualified because `TryFrom` isn't
+            // in the 2018 prelude
+            DurationType::Milliseconds => f.writeln(&format!(
+                "{to}<u64 as std::convert::TryFrom<u128>>::try_from({from}.as_millis()).unwrap_or(u64::MAX)"
+            )),
             DurationType::Seconds => f.writeln(&format!("{to}{from}.as_secs()")),
         }
     }

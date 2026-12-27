@@ -111,34 +111,6 @@ impl StaticMethod<Unvalidated> {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum DestructionMode {
-    /// Object is automatically deleted by the GC
-    Automatic,
-    /// Object is disposed of manually by calling a custom method
-    ///
-    /// For safety, if the user never calls the destruction method, the object
-    /// will still be deleted by the GC at some point. However, it is
-    /// strongly advised to take care of the destruction manually.
-    Custom(Name),
-    /// Object is disposed of manually by calling a dispose()/close() method
-    ///
-    /// For safety, if the user never calls the destruction method, the object
-    /// will still be deleted by the GC at some point. However, it is
-    /// strongly advised to take care of the destruction manually.
-    Dispose,
-}
-
-impl DestructionMode {
-    pub(crate) fn is_manual_destruction(&self) -> bool {
-        match self {
-            Self::Automatic => false,
-            Self::Custom(_) => true,
-            Self::Dispose => true,
-        }
-    }
-}
-
 /// Object-oriented class definition
 #[derive(Debug)]
 pub struct Class<T>
@@ -152,7 +124,6 @@ where
     pub(crate) static_methods: Vec<StaticMethod<T>>,
     pub(crate) future_methods: Vec<FutureMethod<T>>,
     pub(crate) doc: Doc<T>,
-    pub(crate) destruction_mode: DestructionMode,
     pub(crate) settings: Rc<LibrarySettings>,
 }
 
@@ -187,7 +158,6 @@ impl Class<Unvalidated> {
             static_methods: static_methods?,
             future_methods: async_methods?,
             doc: self.doc.validate(self.name(), lib)?,
-            destruction_mode: self.destruction_mode.clone(),
             settings: self.settings.clone(),
         }))
     }

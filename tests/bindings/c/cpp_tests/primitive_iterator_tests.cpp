@@ -8,7 +8,7 @@ public:
     size_t count = 0;
 
     void on_range(foo::RangeIterator& values) override {
-        auto value = 1;
+        uint32_t value = 1;
         while (values.next()) {
             assert(values.get() == value);
             ++value;

@@ -4,7 +4,7 @@
 
 #include "foo.h"
 
-static void test_english_string()
+static void test_english_string(void)
 {
     foo_string_class_t* string_class = foo_string_class_create();
 
@@ -19,7 +19,7 @@ static void test_english_string()
     foo_string_class_destroy(string_class);
 }
 
-static void test_french_string()
+static void test_french_string(void)
 {
     foo_string_class_t* string_class = foo_string_class_create();
 
@@ -34,7 +34,7 @@ static void test_french_string()
     foo_string_class_destroy(string_class);
 }
 
-void string_tests()
+void string_tests(void)
 {
     test_english_string();
     test_french_string();

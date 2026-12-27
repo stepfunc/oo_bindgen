@@ -1,4 +1,6 @@
 use std::fmt::Formatter;
+use std::time::Duration;
+
 use thiserror::Error;
 
 use crate::model::*;
@@ -7,7 +9,7 @@ pub type BindResult<T> = Result<T, BindingError>;
 
 #[derive(Debug)]
 pub struct BindingError {
-    inner: BindingErrorVariant,
+    pub(crate) inner: BindingErrorVariant,
 }
 
 impl From<BindingErrorVariant> for BindingError {
@@ -40,9 +42,9 @@ pub(crate) enum BindingErrorVariant {
     #[error("Documentation of '{}' was not defined", symbol_name)]
     DocNotDefined { symbol_name: Name },
     #[error(
-    "Documentation of '{}' contains an argument reference to '{}' which is not valid in this context",
-    symbol_name,
-    ref_name
+        "Documentation of '{}' contains an argument reference to '{}' which is not valid in this context",
+        symbol_name,
+        ref_name
     )]
     DocInvalidArgumentContext {
         symbol_name: String,
@@ -57,6 +59,12 @@ pub(crate) enum BindingErrorVariant {
         symbol_name: String,
         ref_name: String,
     },
+    #[error(
+        "Documentation of '{}' contains '{}', which is not a valid reference",
+        symbol_name,
+        text
+    )]
+    DocMalformedReference { symbol_name: String, text: String },
     // Documentation error
     #[error("Invalid documentation string")]
     InvalidDocString,
@@ -78,8 +86,11 @@ pub(crate) enum BindingErrorVariant {
         class: ClassDeclarationHandle,
         method_name: Name,
     },
-    #[error("No destructor defined for class '{}', but asking for manual/disposable destruction", handle.name)]
-    NoDestructorForManualDestruction { handle: ClassDeclarationHandle },
+    #[error(
+        "Class '{}' has a constructor but no destructor, so nothing would free its instances",
+        handle.name
+    )]
+    ConstructorWithoutDestructor { handle: ClassDeclarationHandle },
     // ----------------- constant definition errors -------------------
     #[error(
         "ConstantSet '{}' already contains constant name  '{}'",
@@ -111,6 +122,12 @@ pub(crate) enum BindingErrorVariant {
         error_type
     )]
     ErrorTypeAlreadyDefined { function: Name, error_type: Name },
+    #[error(
+        "The error type of exception '{}' already has a null error, so '{}' can't be another",
+        exception,
+        null_error
+    )]
+    NullErrorAlreadyDefined { exception: Name, null_error: Name },
     // ----------------- interface errors -------------------
     #[error(
         "Symbol '{}' is reserved and cannot be used as an interface method name",
@@ -125,6 +142,61 @@ pub(crate) enum BindingErrorVariant {
     InterfaceDuplicateCallbackName {
         interface_name: Name,
         callback_name: Name,
+    },
+    #[error(
+        "Callback '{}' of interface '{}' returns a value but has no fallback; declare one with fallback_on_failure() or returns_with_default()",
+        callback_name,
+        interface_name
+    )]
+    CallbackWithoutFallback {
+        interface_name: Name,
+        callback_name: Name,
+    },
+    #[error(
+        "Fallback of callback '{}' must have the callback's return type, declared beforehand",
+        callback_name
+    )]
+    CallbackFallbackTypeMismatch { callback_name: Name },
+    #[error(
+        "Callback '{}' already has a fallback or a default return value",
+        callback_name
+    )]
+    CallbackFallbackAlreadyDefined { callback_name: Name },
+    #[error(
+        "Callback '{}' can't return struct '{}', or a struct that contains it, since it has a string: nothing would own the string once the callback returns",
+        callback_name,
+        struct_name
+    )]
+    CallbackReturnsStructWithString {
+        callback_name: Name,
+        struct_name: Name,
+    },
+    #[error(
+        "Callback '{}' can't return opaque struct '{}', or a struct that contains it, since bindings can't construct it as a default or fallback",
+        callback_name,
+        struct_name
+    )]
+    CallbackReturnsOpaqueStruct {
+        callback_name: Name,
+        struct_name: Name,
+    },
+    #[error(
+        "Function '{}' can't return struct '{}' by reference: only an iterator's next function can",
+        function_name,
+        struct_name
+    )]
+    FunctionReturnsStructReference {
+        function_name: Name,
+        struct_name: Name,
+    },
+    #[error(
+        "Function '{}' can't take struct '{}' by reference, since it holds a callback interface that nothing would release",
+        function_name,
+        struct_name
+    )]
+    StructReferenceHoldsInterface {
+        function_name: Name,
+        struct_name: Name,
     },
     #[error(
         "Symbol '{}' is reserved and cannot be used as a callback argument name",
@@ -154,6 +226,11 @@ pub(crate) enum BindingErrorVariant {
     #[error("Native struct '{}' was already defined", handle.name)]
     StructAlreadyDefined { handle: StructDeclarationHandle },
     #[error(
+        "Struct '{}' has no fields, which C doesn't allow and C++ and Rust disagree on the size of",
+        name
+    )]
+    StructHasNoFields { name: Name },
+    #[error(
         "Initializer field type '{}' doesn't match value '{:?}",
         field_type,
         value
@@ -162,7 +239,16 @@ pub(crate) enum BindingErrorVariant {
         field_type: String,
         value: InitializerDefault,
     },
-    #[error("Initializer contains a default struct field but struct '{}' doesn't have a default initializer", struct_name)]
+    #[error(
+        "Default duration {:?} is longer than {:?}, the longest that std::chrono holds in nanoseconds",
+        value,
+        max
+    )]
+    DefaultDurationTooLong { value: Duration, max: Duration },
+    #[error(
+        "Initializer contains a default struct field but struct '{}' doesn't have a default initializer",
+        struct_name
+    )]
     StructInitializerStructFieldWithoutDefaultInitializer { struct_name: String },
     #[error("Native struct '{}' already contains field with name '{}'", handle.name, field_name)]
     StructFieldDuplicateName {
@@ -191,7 +277,7 @@ pub(crate) enum BindingErrorVariant {
     )]
     StructInitializerDuplicateField { struct_name: Name, field_name: Name },
     #[error(
-        "Struct ({}) initializer {} uses the same arguments as initializer {}",
+        "Struct ({}) initializer {} takes the same argument types as initializer {}, so their constructors would be the same",
         struct_name,
         this_initializer,
         other_initializer

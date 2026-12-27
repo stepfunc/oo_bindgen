@@ -21,6 +21,8 @@ where
     pub(crate) exception_name: Name,
     pub(crate) exception_type: ExceptionType,
     pub(crate) inner: Handle<Enum<D>>,
+    /// the error a function returns when C passes a null string or output pointer
+    pub(crate) null_error: Option<Name>,
 }
 
 impl ErrorType<Unvalidated> {
@@ -34,6 +36,7 @@ impl ErrorType<Unvalidated> {
             exception_name: self.exception_name.clone(),
             exception_type: self.exception_type,
             inner: self.inner.validate(lib)?,
+            null_error: self.null_error.clone(),
         })
     }
 }
@@ -58,10 +61,6 @@ where
 
     pub(crate) fn get(&self) -> Option<&ErrorType<D>> {
         self.inner.as_ref()
-    }
-
-    pub(crate) fn is_some(&self) -> bool {
-        self.inner.is_some()
     }
 }
 

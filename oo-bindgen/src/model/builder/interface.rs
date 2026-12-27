@@ -106,6 +106,7 @@ pub struct CallbackFunctionBuilder<'a> {
     functional_transform: FunctionalTransform,
     return_type: OptionalReturnType<CallbackReturnValue, Unvalidated>,
     default_implementation: Option<DefaultCallbackReturnValue>,
+    fallback: Option<DefaultCallbackReturnValue>,
     arguments: Vec<Arg<CallbackArgument, Unvalidated>>,
     doc: Doc<Unvalidated>,
 }
@@ -118,6 +119,7 @@ impl<'a> CallbackFunctionBuilder<'a> {
             functional_transform: FunctionalTransform::No,
             return_type: OptionalReturnType::new(),
             default_implementation: None,
+            fallback: None,
             arguments: Vec::new(),
             doc,
         }
@@ -162,7 +164,18 @@ impl<'a> CallbackFunctionBuilder<'a> {
         t: T,
         d: D,
     ) -> BindResult<Self> {
-        self.return_type.set(&self.name, t.into(), d.into())?;
+        // a default that returns nothing already declared the callback void
+        if self.default_implementation.is_some() {
+            return Err(BindingErrorVariant::ReturnTypeAlreadyDefined {
+                func_name: self.name,
+            }
+            .into());
+        }
+        let t = t.into();
+        if let CallbackReturnValue::Struct(x) = &t {
+            check_returned_struct(&self.name, x)?;
+        }
+        self.return_type.set(&self.name, t, d.into())?;
         Ok(self)
     }
 
@@ -176,15 +189,15 @@ impl<'a> CallbackFunctionBuilder<'a> {
     ) -> BindResult<Self> {
         let default: DefaultCallbackReturnValue = t.into();
 
-        let mut ret = if let Some(return_type) = default.get_callback_return_value() {
-            // first, try to set the return type to ensure it hasn't previously been set
-            self.returns(return_type, d)?
-        } else {
-            self
+        let Some(return_type) = default.get_callback_return_value() else {
+            return self.returns_nothing_by_default();
         };
-
+        if let DefaultCallbackReturnValue::Basic(BasicValue::Duration(x)) = default {
+            check_default_duration(x.into())?;
+        }
+        // first, try to set the return type to ensure it hasn't previously been set
+        let mut ret = self.returns(return_type, d)?;
         ret.default_implementation = Some(default);
-
         Ok(ret)
     }
 
@@ -202,17 +215,366 @@ impl<'a> CallbackFunctionBuilder<'a> {
         Ok(self)
     }
 
+    /// Declare the value that a backend returns to native code when the user's implementation
+    /// of this callback fails, e.g. by throwing an exception.
+    ///
+    /// Must be called after the return type is declared with [Self::returns] or
+    /// [Self::returns_with_default], and the value must have that type. It doesn't give the
+    /// callback a default implementation, so without [Self::returns_with_default] users must
+    /// still implement it.
+    ///
+    /// Every callback that returns a value needs a fallback. A default from
+    /// [Self::returns_with_default] serves as the fallback unless one is declared here, which
+    /// matters when the default grants something that a failure shouldn't, such as permission.
+    pub fn fallback_on_failure<T: Into<DefaultCallbackReturnValue>>(
+        mut self,
+        value: T,
+    ) -> BindResult<Self> {
+        if self.fallback.is_some() {
+            return Err(BindingErrorVariant::CallbackFallbackAlreadyDefined {
+                callback_name: self.name,
+            }
+            .into());
+        }
+
+        let value: DefaultCallbackReturnValue = value.into();
+        let declared = self.return_type.get_value();
+        if declared.is_none() || value.get_callback_return_value().as_ref() != declared {
+            return Err(BindingErrorVariant::CallbackFallbackTypeMismatch {
+                callback_name: self.name,
+            }
+            .into());
+        }
+
+        self.fallback = Some(value);
+        Ok(self)
+    }
+
     pub fn end_callback(mut self) -> BindResult<InterfaceBuilder<'a>> {
+        // the builder methods keep the return type, the default and the fallback consistent
+        let fallback = match self
+            .fallback
+            .or_else(|| self.default_implementation.clone())
+        {
+            Some(x) => x,
+            None if self.return_type.is_none() => DefaultCallbackReturnValue::Void,
+            None => {
+                return Err(BindingErrorVariant::CallbackWithoutFallback {
+                    interface_name: self.builder.name,
+                    callback_name: self.name,
+                }
+                .into());
+            }
+        };
+
         let cb = CallbackFunction {
             name: self.name,
             functional_transform: self.functional_transform,
             return_type: self.return_type,
             default_implementation: self.default_implementation,
+            fallback,
             arguments: self.arguments,
             doc: self.doc,
         };
 
         self.builder.callbacks.push(cb);
         Ok(self.builder)
+    }
+}
+
+/// check that native code can use a struct that a callback returns, at any depth
+///
+/// Native code reads the struct after the callback returns, when nothing owns a string the
+/// callback put in it, and bindings construct defaults and fallbacks, which an opaque struct
+/// doesn't let them do. The error names the struct that is opaque or holds the string.
+fn check_returned_struct(callback: &Name, handle: &UniversalStructHandle) -> BindResult<()> {
+    if matches!(handle.visibility, Visibility::Private) {
+        return Err(BindingErrorVariant::CallbackReturnsOpaqueStruct {
+            callback_name: callback.clone(),
+            struct_name: handle.name().clone(),
+        }
+        .into());
+    }
+    for field in &handle.fields {
+        match &field.field_type {
+            UniversalStructField::Basic(_) => {}
+            UniversalStructField::String(_) => {
+                return Err(BindingErrorVariant::CallbackReturnsStructWithString {
+                    callback_name: callback.clone(),
+                    struct_name: handle.name().clone(),
+                }
+                .into());
+            }
+            UniversalStructField::Struct(x) => check_returned_struct(callback, x)?,
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::builder::test_support::library;
+
+    fn callback(lib: &mut LibraryBuilder) -> CallbackFunctionBuilder<'_> {
+        lib.define_interface("listener", "listener")
+            .unwrap()
+            .begin_callback("on_value", "value callback")
+            .unwrap()
+            .returns(Primitive::U32, "value")
+            .unwrap()
+    }
+
+    #[test]
+    fn rejects_a_value_returning_callback_without_fallback() {
+        let mut lib = library();
+        let err = callback(&mut lib).end_callback().err().unwrap();
+        assert!(matches!(
+            err.inner,
+            BindingErrorVariant::CallbackWithoutFallback { .. }
+        ));
+    }
+
+    #[test]
+    fn rejects_a_fallback_of_another_type() {
+        let mut lib = library();
+        let err = callback(&mut lib)
+            .fallback_on_failure(PrimitiveValue::S32(0))
+            .err()
+            .unwrap();
+        assert!(matches!(
+            err.inner,
+            BindingErrorVariant::CallbackFallbackTypeMismatch { .. }
+        ));
+    }
+
+    fn begin_callback(lib: &mut LibraryBuilder) -> CallbackFunctionBuilder<'_> {
+        lib.define_interface("listener", "listener")
+            .unwrap()
+            .begin_callback("on_value", "value callback")
+            .unwrap()
+    }
+
+    #[test]
+    fn rejects_a_fallback_declared_before_the_return_type() {
+        let mut lib = library();
+        let err = begin_callback(&mut lib)
+            .fallback_on_failure(DefaultCallbackReturnValue::Void)
+            .err()
+            .unwrap();
+        assert!(matches!(
+            err.inner,
+            BindingErrorVariant::CallbackFallbackTypeMismatch { .. }
+        ));
+    }
+
+    #[test]
+    fn rejects_a_return_type_after_a_void_default() {
+        let mut lib = library();
+        let err = begin_callback(&mut lib)
+            .returns_nothing_by_default()
+            .unwrap()
+            .returns(Primitive::U32, "value")
+            .err()
+            .unwrap();
+        assert!(matches!(
+            err.inner,
+            BindingErrorVariant::ReturnTypeAlreadyDefined { .. }
+        ));
+    }
+
+    #[test]
+    fn rejects_a_void_default_after_the_return_type() {
+        let mut lib = library();
+        let err = callback(&mut lib)
+            .fallback_on_failure(PrimitiveValue::U32(42))
+            .unwrap()
+            .returns_with_default(DefaultCallbackReturnValue::Void, "nothing")
+            .err()
+            .unwrap();
+        assert!(matches!(
+            err.inner,
+            BindingErrorVariant::ReturnTypeAlreadyDefined { .. }
+        ));
+    }
+
+    #[test]
+    fn rejects_a_second_fallback() {
+        let mut lib = library();
+        let err = callback(&mut lib)
+            .fallback_on_failure(PrimitiveValue::U32(42))
+            .unwrap()
+            .fallback_on_failure(PrimitiveValue::U32(43))
+            .err()
+            .unwrap();
+        assert!(matches!(
+            err.inner,
+            BindingErrorVariant::CallbackFallbackAlreadyDefined { .. }
+        ));
+    }
+
+    // catches a builder that rejects a fallback after a default, or an end_callback that prefers
+    // the default to the declared fallback
+    #[test]
+    fn uses_a_declared_fallback_over_the_default() {
+        let mut lib = library();
+        let interface = begin_callback(&mut lib)
+            .returns_with_default(PrimitiveValue::Bool(true), "allowed")
+            .unwrap()
+            .fallback_on_failure(PrimitiveValue::Bool(false))
+            .unwrap()
+            .end_callback()
+            .unwrap();
+        assert!(matches!(
+            interface.callbacks[0].fallback,
+            DefaultCallbackReturnValue::Basic(BasicValue::Primitive(PrimitiveValue::Bool(false)))
+        ));
+        assert!(matches!(
+            interface.callbacks[0].default_implementation,
+            Some(DefaultCallbackReturnValue::Basic(BasicValue::Primitive(
+                PrimitiveValue::Bool(true)
+            )))
+        ));
+    }
+
+    #[test]
+    fn uses_the_default_return_value_as_fallback() {
+        let mut lib = library();
+        let interface = lib
+            .define_interface("listener", "listener")
+            .unwrap()
+            .begin_callback("on_value", "value callback")
+            .unwrap()
+            .returns_with_default(PrimitiveValue::U32(42), "value")
+            .unwrap()
+            .end_callback()
+            .unwrap();
+        assert!(matches!(
+            interface.callbacks[0].fallback,
+            DefaultCallbackReturnValue::Basic(BasicValue::Primitive(PrimitiveValue::U32(42)))
+        ));
+    }
+
+    // the longest that std::chrono holds in nanoseconds
+    #[test]
+    fn accepts_the_longest_default_duration_and_rejects_longer_ones() {
+        for longest in [
+            DurationValue::Seconds(9_223_372_036),
+            DurationValue::Milliseconds(9_223_372_036_854),
+        ] {
+            begin_callback(&mut library())
+                .returns_with_default(longest, "value")
+                .unwrap();
+        }
+        for too_long in [
+            DurationValue::Seconds(9_223_372_037),
+            DurationValue::Milliseconds(9_223_372_036_855),
+        ] {
+            let err = begin_callback(&mut library())
+                .returns_with_default(too_long, "value")
+                .err()
+                .unwrap();
+            assert!(matches!(
+                err.inner,
+                BindingErrorVariant::DefaultDurationTooLong { value, .. } if value == too_long.into()
+            ));
+        }
+    }
+
+    fn struct_with_string(lib: &mut LibraryBuilder) -> UniversalStructHandle {
+        let declaration = lib.declare_universal_struct("with_string").unwrap();
+        lib.define_universal_struct(declaration)
+            .unwrap()
+            .doc("doc")
+            .unwrap()
+            .add("text", StringType, "text")
+            .unwrap()
+            .end_fields()
+            .unwrap()
+            .build()
+            .unwrap()
+    }
+
+    fn returning(lib: &mut LibraryBuilder, value: UniversalStructHandle) -> BindingError {
+        begin_callback(lib).returns(value, "value").err().unwrap()
+    }
+
+    #[test]
+    fn rejects_returning_a_struct_with_a_string() {
+        let mut lib = library();
+        let value = struct_with_string(&mut lib);
+        assert!(matches!(
+            returning(&mut lib, value).inner,
+            BindingErrorVariant::CallbackReturnsStructWithString { .. }
+        ));
+    }
+
+    #[test]
+    fn rejects_returning_a_struct_with_a_string_in_a_nested_struct() {
+        let mut lib = library();
+        let inner = struct_with_string(&mut lib);
+        let declaration = lib.declare_universal_struct("outer").unwrap();
+        let outer = lib
+            .define_universal_struct(declaration)
+            .unwrap()
+            .doc("doc")
+            .unwrap()
+            .add("inner", inner, "inner")
+            .unwrap()
+            .end_fields()
+            .unwrap()
+            .build()
+            .unwrap();
+        assert!(matches!(
+            returning(&mut lib, outer).inner,
+            BindingErrorVariant::CallbackReturnsStructWithString { .. }
+        ));
+    }
+
+    fn opaque_token(lib: &mut LibraryBuilder) -> UniversalStructHandle {
+        let declaration = lib.declare_universal_struct("token").unwrap();
+        lib.define_opaque_struct(declaration)
+            .unwrap()
+            .doc("doc")
+            .unwrap()
+            .add("id", Primitive::U64, "id")
+            .unwrap()
+            .end_fields()
+            .unwrap()
+            .build()
+            .unwrap()
+    }
+
+    #[test]
+    fn rejects_returning_an_opaque_struct() {
+        let mut lib = library();
+        let token = opaque_token(&mut lib);
+        assert!(matches!(
+            returning(&mut lib, token).inner,
+            BindingErrorVariant::CallbackReturnsOpaqueStruct { .. }
+        ));
+    }
+
+    #[test]
+    fn rejects_returning_a_struct_with_an_opaque_struct_field() {
+        let mut lib = library();
+        let token = opaque_token(&mut lib);
+        let declaration = lib.declare_universal_struct("outer").unwrap();
+        let outer = lib
+            .define_universal_struct(declaration)
+            .unwrap()
+            .doc("doc")
+            .unwrap()
+            .add("token", token, "token")
+            .unwrap()
+            .end_fields()
+            .unwrap()
+            .build()
+            .unwrap();
+        let struct_name = match returning(&mut lib, outer).inner {
+            BindingErrorVariant::CallbackReturnsOpaqueStruct { struct_name, .. } => struct_name,
+            x => panic!("unexpected error: {x}"),
+        };
+        assert_eq!(struct_name.as_ref(), "token");
     }
 }

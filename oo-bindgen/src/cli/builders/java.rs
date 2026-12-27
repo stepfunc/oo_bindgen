@@ -1,5 +1,5 @@
-use crate::backend::{logged, PlatformLocations};
-use crate::cli::{BindingBuilder, BindingBuilderSettings};
+use crate::backend::{PlatformLocations, logged};
+use crate::cli::{BindingBuilder, BindingBuilderSettings, run_command};
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -54,7 +54,7 @@ impl BindingBuilder for JavaBindingBuilder {
         "java"
     }
 
-    fn generate(&mut self, _is_packaging: bool, _generate_doxygen: bool) {
+    fn generate(&mut self, _is_packaging: bool, _generate_doxygen: bool) -> anyhow::Result<()> {
         let config = crate::backend::java::api::JavaBindgenConfig {
             java_output_dir: self.java_build_dir(),
             ffi_name: self.settings.ffi_name,
@@ -66,31 +66,23 @@ impl BindingBuilder for JavaBindingBuilder {
         // Clear/create Java generated files
         let build_dir = self.java_build_dir();
         if build_dir.exists() {
-            logged::remove_dir_all(&build_dir).unwrap();
+            logged::remove_dir_all(&build_dir)?;
         }
-        logged::create_dir_all(&build_dir).unwrap();
+        logged::create_dir_all(&build_dir)?;
 
         // Generate the Java code
-        crate::backend::java::api::generate_java_bindings(&self.settings.library, &config).unwrap();
+        crate::backend::java::api::generate_java_bindings(&self.settings.library, &config)
     }
 
-    fn build(&mut self) {
-        let result = self.maven().arg("compile").status().unwrap();
-        assert!(result.success());
+    fn build(&mut self) -> anyhow::Result<()> {
+        run_command(self.maven().arg("compile"))
     }
 
-    fn test(&mut self) {
-        let result = self.maven().arg("verify").status().unwrap();
-        assert!(result.success());
+    fn test(&mut self) -> anyhow::Result<()> {
+        run_command(self.maven().arg("verify"))
     }
 
-    fn package(&mut self) {
-        let result = self
-            .maven()
-            .arg("package")
-            .arg("-DskipTests")
-            .status()
-            .unwrap();
-        assert!(result.success());
+    fn package(&mut self) -> anyhow::Result<()> {
+        run_command(self.maven().arg("package").arg("-DskipTests"))
     }
 }

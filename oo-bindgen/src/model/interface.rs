@@ -97,7 +97,7 @@ impl ZeroParameterStructInitializer {
                     name,
                     struct_name: handle.declaration.name().clone(),
                 }
-                .into())
+                .into());
             }
             Some(x) => x.clone(),
         };
@@ -272,6 +272,9 @@ where
     pub(crate) functional_transform: FunctionalTransform,
     pub(crate) return_type: OptionalReturnType<CallbackReturnValue, D>,
     pub(crate) default_implementation: Option<DefaultCallbackReturnValue>,
+    /// value returned to native code when the user's implementation fails,
+    /// `Void` if and only if the callback returns nothing
+    pub(crate) fallback: DefaultCallbackReturnValue,
     pub(crate) arguments: Vec<Arg<CallbackArgument, D>>,
     pub(crate) doc: Doc<D>,
 }
@@ -288,6 +291,7 @@ impl CallbackFunction<Unvalidated> {
             functional_transform: self.functional_transform,
             return_type: self.return_type.validate(&self.name, lib)?,
             default_implementation: self.default_implementation.clone(),
+            fallback: self.fallback.clone(),
             arguments: arguments?,
             doc: self
                 .doc
@@ -424,7 +428,7 @@ pub type InterfaceHandle = Handle<Interface<Unvalidated>>;
 /// Declares that the contained interface is asynchronous
 ///
 /// Acts as a "New Type" around an interface handle to restrict where it can be used in the API model
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct AsynchronousInterface {
     pub(crate) inner: InterfaceHandle,
 }

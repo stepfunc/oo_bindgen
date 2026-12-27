@@ -71,16 +71,10 @@ fn reference_print(f: &mut dyn Printer, reference: &Validated) -> FormattingResu
             f.write(&format!("{{@link {class_name}#{class_name}({params})}}"))?;
         }
         Validated::ClassDestructor(class, _) => {
-            let method_name = if let DestructionMode::Custom(name) = &class.destruction_mode {
-                name.mixed_case()
-            } else {
-                "close".to_string()
-            };
-
+            // the garbage collector frees instances; there is no method to link
             f.write(&format!(
-                "{{@link {}#{}}}",
-                class.name().camel_case(),
-                method_name
+                "automatic cleanup of {{@link {}}}",
+                class.name().camel_case()
             ))?;
         }
         Validated::Struct(st) => {

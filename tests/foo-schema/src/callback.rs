@@ -1,6 +1,9 @@
 use oo_bindgen::model::*;
 
-pub fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
+/// Returns the struct of names and the callback interface
+pub fn define(
+    lib: &mut LibraryBuilder,
+) -> BackTraced<(UniversalStructHandle, AsynchronousInterface)> {
     let names = lib.declare_universal_struct("names")?;
 
     let names = lib
@@ -23,10 +26,12 @@ pub fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
         )?
         .param("value", Primitive::U32, "Value")?
         .returns(Primitive::U32, "Some value")?
+        .fallback_on_failure(PrimitiveValue::U32(u32::MAX))?
         .end_callback()?
         .begin_callback("on_duration", "On duration callback")?
         .param("value", DurationType::Milliseconds, "Value")?
         .returns(DurationType::Milliseconds, "Some value")?
+        .fallback_on_failure(DurationValue::Milliseconds(0))?
         .end_callback()?
         .begin_callback("on_names", "Callback with a struct of names")?
         .param("names", names.clone(), "Some names")?
@@ -49,7 +54,7 @@ pub fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
 
     let set_interface = lib
         .define_method("set_interface", callback_source.clone())?
-        .param("cb", interface, "Callback to add")?
+        .param("cb", interface.clone(), "Callback to add")?
         .doc("Add a callback")?
         .build()?;
 
@@ -69,7 +74,7 @@ pub fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
 
     let invoke_on_names = lib
         .define_method("invoke_on_names", callback_source.clone())?
-        .param("names", names, "First and last name")?
+        .param("names", names.clone(), "First and last name")?
         .doc("Invoke the on_names callback")?
         .build()?;
 
@@ -87,9 +92,8 @@ pub fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
         .method(set_duration)?
         .method(invoke_on_names)?
         .method(invoke_on_several_names)?
-        .disposable_destroy()?
         .doc("Class that demonstrate the usage of an async interface")?
         .build()?;
 
-    Ok(())
+    Ok((names, interface))
 }

@@ -13,30 +13,32 @@ pub(crate) fn generate(
 
     // Class definition
     f.writeln(&format!("public final class {classname}"))?;
-    if matches!(class.destruction_mode, DestructionMode::Dispose) {
-        f.write(" implements AutoCloseable")?;
-    }
 
     blocked(f, |f| {
         f.writeln("final private long self;")?;
-        if class.destructor.is_some() {
-            f.writeln("private java.util.concurrent.atomic.AtomicBoolean disposed = new java.util.concurrent.atomic.AtomicBoolean(false);")?;
-        }
 
         f.newline()?;
 
+        // JNI wraps the instances that native code hands over with this constructor, and destroys
+        // the instance itself if the constructor throws
         f.writeln(&format!("private {classname}(long self)"))?;
-        blocked(f, |f| f.writeln("this.self = self;"))?;
+        blocked(f, |f| {
+            f.writeln("this.self = self;")?;
+            if class.destructor.is_some() {
+                f.writeln(&format!("{REGISTER_CLEANUP};"))?;
+            }
+            Ok(())
+        })?;
 
         f.newline()?;
 
         if let Some(constructor) = &class.constructor {
-            generate_constructor(f, &classname, constructor)?;
+            generate_constructor(f, &classname, constructor, class.destructor.as_ref())?;
             f.newline()?;
         }
 
         if let Some(destructor) = &class.destructor {
-            generate_destructor(f, destructor, &class.destruction_mode)?;
+            generate_cleanup(f, destructor)?;
             f.newline()?;
         }
 
@@ -48,6 +50,14 @@ pub(crate) fn generate(
         for method in &class.future_methods {
             generate_async_method(f, method)?;
             f.newline()?;
+        }
+
+        let mut adapted = std::collections::HashSet::new();
+        for method in &class.future_methods {
+            if adapted.insert(method.future.interface.name.clone()) {
+                generate_future_adapter(f, method)?;
+                f.newline()?;
+            }
         }
 
         for method in &class.static_methods {
@@ -85,10 +95,16 @@ pub(crate) fn generate_static(
     })
 }
 
+/// Register the destruction of the instance with the library's cleaner, as the last step that can
+/// throw before the wrapper owns the instance
+const REGISTER_CLEANUP: &str =
+    "NativeFunctions.CLEANER.register(this, new OoBindgenCleanup(this.self))";
+
 fn generate_constructor(
     f: &mut dyn Printer,
     classname: &str,
     constructor: &ClassConstructor<Validated>,
+    destructor: Option<&ClassDestructor<Validated>>,
 ) -> FormattingResult<()> {
     documentation(f, |f| {
         // Print top-level documentation
@@ -131,76 +147,47 @@ fn generate_constructor(
     )?;
     f.write(")")?;
 
+    // the native function returns the address of the instance, which this constructor destroys if
+    // it can't register the instance's cleanup
     blocked(f, |f| {
-        call_native_function(
-            f,
-            &constructor.function,
-            &format!("{classname} object = "),
-            false,
-        )?;
-        f.writeln("this.self = object.self;")?;
-        f.writeln("object.disposed.set(true);")
+        call_native_function(f, &constructor.function, "this.self = ", false)?;
+        if let Some(destructor) = destructor {
+            f.writeln("try")?;
+            blocked(f, |f| f.writeln(&format!("{REGISTER_CLEANUP};")))?;
+            f.writeln("catch (Throwable ooBindgenException)")?;
+            blocked(f, |f| {
+                f.writeln(&format!(
+                    "{NATIVE_FUNCTIONS_CLASSNAME}.Wrapped.{}(this.self);",
+                    destructor.function.name
+                ))?;
+                f.writeln("throw ooBindgenException;")
+            })?;
+        }
+        Ok(())
     })
 }
 
-fn generate_destructor(
+/// The cleanup that destroys an instance once its wrapper is unreachable. It holds only the
+/// address, so it doesn't keep the wrapper reachable.
+fn generate_cleanup(
     f: &mut dyn Printer,
     destructor: &ClassDestructor<Validated>,
-    destruction_mode: &DestructionMode,
 ) -> FormattingResult<()> {
-    if destruction_mode.is_manual_destruction() {
-        documentation(f, |f| {
-            // Print top-level documentation
-            javadoc_print(f, &destructor.function.doc)?;
-            f.newline()?;
-
-            // Print each parameter value
-            for param in destructor.function.arguments.iter().skip(1) {
-                f.writeln(&format!("@param {} ", param.name.mixed_case()))?;
-                docstring_print(f, &param.doc)?;
-            }
-
-            Ok(())
-        })?;
-    }
-
-    match destruction_mode {
-        DestructionMode::Automatic => {
-            f.writeln("private void close()")?;
-        }
-        DestructionMode::Custom(name) => {
-            f.writeln(&format!("public void {}()", name.mixed_case()))?;
-        }
-        DestructionMode::Dispose => {
-            // AutoCloseable implementation
-            f.writeln("@Override")?;
-            f.writeln("public void close()")?;
-        }
-    }
-
+    f.writeln("private static final class OoBindgenCleanup implements Runnable")?;
     blocked(f, |f| {
-        f.writeln("if (this.disposed.getAndSet(true))")?;
-        f.writeln("    return;")?;
-
+        f.writeln("private final long self;")?;
         f.newline()?;
-
-        f.writeln(&format!(
-            "{}.Wrapped.{}(this);",
-            NATIVE_FUNCTIONS_CLASSNAME, destructor.function.name
-        ))
-    })?;
-
-    f.newline()?;
-
-    // Finalizer method
-    f.writeln("@Override")?;
-    f.writeln("public void finalize()")?;
-    blocked(f, |f| {
-        if let DestructionMode::Custom(name) = destruction_mode {
-            f.writeln(&format!("this.{}();", name.mixed_case()))
-        } else {
-            f.writeln("this.close();")
-        }
+        f.writeln("OoBindgenCleanup(long self)")?;
+        blocked(f, |f| f.writeln("this.self = self;"))?;
+        f.newline()?;
+        f.writeln("@Override")?;
+        f.writeln("public void run()")?;
+        blocked(f, |f| {
+            f.writeln(&format!(
+                "{NATIVE_FUNCTIONS_CLASSNAME}.Wrapped.{}(this.self);",
+                destructor.function.name
+            ))
+        })
     })
 }
 
@@ -257,10 +244,10 @@ fn generate_method(f: &mut dyn Printer, method: &Method<Validated>) -> Formattin
     )?;
     f.write(")")?;
 
-    if let Some(error) = method.native_function.error_type.get() {
-        if error.exception_type == ExceptionType::CheckedException {
-            f.write(&format!(" throws {}", error.exception_name.camel_case()))?;
-        }
+    if let Some(error) = method.native_function.error_type.get()
+        && error.exception_type == ExceptionType::CheckedException
+    {
+        f.write(&format!(" throws {}", error.exception_name.camel_case()))?;
     }
 
     blocked(f, |f| {
@@ -323,10 +310,10 @@ fn generate_static_method(
     )?;
     f.write(")")?;
 
-    if let Some(error) = method.native_function.error_type.get() {
-        if error.exception_type == ExceptionType::CheckedException {
-            f.write(&format!(" throws {}", error.exception_name.camel_case()))?;
-        }
+    if let Some(error) = method.native_function.error_type.get()
+        && error.exception_type == ExceptionType::CheckedException
+    {
+        f.write(&format!(" throws {}", error.exception_name.camel_case()))?;
     }
 
     blocked(f, |f| {
@@ -356,7 +343,7 @@ fn generate_async_method(
         f.writeln("<p>")?;
         indented(f, |f| {
             f.writeln(&format!(
-                "The returned stage may fail exceptionally with {{@link {}}}",
+                "The returned future may fail exceptionally with {{@link {}}}. It completes on its default executor, normally the common pool. Cancelling or completing it doesn't stop the operation.",
                 method
                     .future
                     .error_type
@@ -374,7 +361,7 @@ fn generate_async_method(
         }
 
         // Print return value
-        f.writeln("@return {@link java.util.concurrent.CompletionStage} containing: ")?;
+        f.writeln("@return {@link java.util.concurrent.CompletableFuture} containing: ")?;
         docstring_print(f, &method.future.value_type_doc)?;
 
         // Print exception
@@ -390,8 +377,7 @@ fn generate_async_method(
     })?;
 
     f.writeln(&format!(
-        "public java.util.concurrent.CompletionStage<{}> {}(",
-        value_type,
+        "public {future_type} {}(",
         method.name.mixed_case()
     ))?;
     f.write(
@@ -409,25 +395,54 @@ fn generate_async_method(
     )?;
     f.write(")")?;
 
-    if let Some(error) = method.native_function.error_type.get() {
-        if error.exception_type == ExceptionType::CheckedException {
-            f.write(&format!(" throws {}", error.exception_name.camel_case()))?;
-        }
+    if let Some(error) = method.native_function.error_type.get()
+        && error.exception_type == ExceptionType::CheckedException
+    {
+        f.write(&format!(" throws {}", error.exception_name.camel_case()))?;
     }
 
     blocked(f, |f| {
         f.writeln(&format!("{future_type} _future = new {future_type}();"))?;
-
         f.writeln(&format!(
-            "{interface_name} {callback_param_name} = new {interface_name}() {{"
+            "{interface_name} {callback_param_name} = {}(_future);",
+            future_adapter_name(method)
         ))?;
+        call_native_function(f, &method.native_function, "return ", true)?;
+        f.writeln("return _future;")
+    })
+}
+
+fn future_adapter_name(method: &FutureMethod<Validated>) -> String {
+    format!("ooBindgen{}", method.future.interface.name.camel_case())
+}
+
+/// Completes a future from the callback of a native request. It's created in a static method, so
+/// that a pending request doesn't keep the instance it was made on reachable.
+///
+/// The future completes on its default executor. Completing it on the thread of the callback would
+/// run what the caller chained to it there, and block native code for as long as that takes.
+fn generate_future_adapter(
+    f: &mut dyn Printer,
+    method: &FutureMethod<Validated>,
+) -> FormattingResult<()> {
+    let value_type = method.future.value_type.as_java_object();
+    let settings = method.future.interface.settings.clone();
+    let interface_name = method.future.interface.name.camel_case();
+    let future_type = format!("java.util.concurrent.CompletableFuture<{value_type}>");
+
+    f.writeln(&format!(
+        "private static {interface_name} {}({future_type} _future)",
+        future_adapter_name(method)
+    ))?;
+    blocked(f, |f| {
+        f.writeln(&format!("return new {interface_name}() {{"))?;
         indented(f, |f| {
             f.writeln(&format!(
                 "public void {}({} value)",
                 settings.future.success_callback_method_name.mixed_case(),
                 value_type
             ))?;
-            blocked(f, |f| f.writeln("_future.complete(value);"))?;
+            blocked(f, |f| f.writeln("_future.completeAsync(() -> value);"))?;
 
             f.newline()?;
             f.writeln(&format!(
@@ -437,16 +452,13 @@ fn generate_async_method(
             ))?;
             blocked(f, |f| {
                 f.writeln(&format!(
-                    "_future.completeExceptionally(new {}(error));",
+                    "_future.defaultExecutor().execute(() -> _future.completeExceptionally(new {}(error)));",
                     method.future.error_type.exception_name.camel_case()
                 ))
             })?;
 
             Ok(())
         })?;
-        f.writeln("};")?;
-
-        call_native_function(f, &method.native_function, "return ", true)?;
-        f.writeln("return _future;")
+        f.writeln("};")
     })
 }

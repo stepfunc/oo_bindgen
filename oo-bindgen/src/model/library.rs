@@ -3,6 +3,9 @@ use std::rc::Rc;
 
 use crate::model::*;
 
+/// the function every library defines to report its version
+pub(crate) const VERSION_FUNCTION: &str = "version";
+
 #[derive(Clone, Debug)]
 pub(crate) enum Statement<D>
 where
@@ -338,6 +341,13 @@ impl Library {
             Statement::FunctionDefinition(handle) => Some(handle),
             _ => None,
         })
+    }
+
+    /// functions that the Java backends expose to Java; the others are used internally by the JNI
+    /// code to convert collections and iterators
+    pub(crate) fn native_functions(&self) -> impl Iterator<Item = &Handle<Function<Validated>>> {
+        self.functions()
+            .filter(|f| f.category == FunctionCategory::Native)
     }
 
     pub(crate) fn structs(&self) -> impl Iterator<Item = &StructType<Validated>> {

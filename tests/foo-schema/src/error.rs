@@ -1,6 +1,10 @@
 use oo_bindgen::model::*;
 
-pub(crate) fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
+pub(crate) fn define(
+    lib: &mut LibraryBuilder,
+    names: UniversalStructHandle,
+    callback: AsynchronousInterface,
+) -> BackTraced<()> {
     let error_type = lib
         .define_error_type(
             "my_error",
@@ -8,7 +12,7 @@ pub(crate) fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
             ExceptionType::UncheckedException,
         )?
         .add_error("bad_password", "Wrong password!")?
-        .add_error("null_argument", "Provided argument was NULL")?
+        .add_null_error("null_argument", "Provided argument was NULL")?
         .doc("Errors returned by the various functions")?
         .build()?;
 
@@ -20,6 +24,13 @@ pub(crate) fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
         .returns(Primitive::U32, "unlocked value")?
         .fails_with(error_type.clone())?
         .doc("Use a password to retrieve a secret value")?
+        .build_static_with_same_name()?;
+
+    let get_magic_number_fn = lib
+        .define_function("get_magic_number")?
+        .returns(Primitive::U32, "the magic number")?
+        .fails_with(error_type.clone())?
+        .doc("Retrieve a value without arguments from a function that can fail")?
         .build_static_with_same_name()?;
 
     let get_struct_fn = lib
@@ -35,6 +46,29 @@ pub(crate) fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
         .returns(StringType, "The password")?
         .fails_with(error_type.clone())?
         .doc("Use a password and echoes it if it's valid")?
+        .build_static_with_same_name()?;
+
+    let credentials = lib.declare_function_argument_struct("credentials")?;
+    let credentials = lib
+        .define_function_argument_struct(credentials)?
+        .doc("A password and its owner")?
+        .add(
+            "audit",
+            callback.clone(),
+            "Callback, which is released unused",
+        )?
+        .add("password", StringType, "secret password")?
+        .add("owner", names, "Name of the owner")?
+        .end_fields()?
+        .add_full_initializer("init")?
+        .build()?;
+
+    let check_credentials_fn = lib
+        .define_function("check_credentials")?
+        .param("callback", callback, "Callback, which is released unused")?
+        .param("credentials", credentials, "Password and its owner")?
+        .fails_with(error_type.clone())?
+        .doc("Check the password of some credentials")?
         .build_static_with_same_name()?;
 
     let constructor = lib
@@ -58,8 +92,10 @@ pub(crate) fn define(lib: &mut LibraryBuilder) -> BackTraced<()> {
         .destructor(destructor)?
         .method(get_special_value)?
         .static_method(get_special_number_fb)?
+        .static_method(get_magic_number_fn)?
         .static_method(get_struct_fn)?
         .static_method(echo_password_fn)?
+        .static_method(check_credentials_fn)?
         .doc("A very special class")?
         .build()?;
 

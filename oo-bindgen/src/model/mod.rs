@@ -41,6 +41,8 @@ mod builder {
     pub(crate) mod interface;
     pub(crate) mod library;
     pub(crate) mod structs;
+    #[cfg(test)]
+    pub(crate) mod test_support;
 }
 mod class;
 mod collection;

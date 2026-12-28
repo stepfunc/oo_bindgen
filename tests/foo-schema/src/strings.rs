@@ -35,7 +35,36 @@ pub fn define(lib: &mut LibraryBuilder, names: UniversalStructHandle) -> BackTra
         .doc("StringClass")?
         .build()?;
 
+    define_named_class(lib)?;
     define_titled_names(lib, names)
+}
+
+/// A class whose constructor takes only a string
+fn define_named_class(lib: &mut LibraryBuilder) -> BackTraced<()> {
+    let named_class = lib.declare_class("named_class")?;
+
+    let constructor = lib
+        .define_constructor(named_class.clone())?
+        .param("name", StringType, "Name of the instance")?
+        .doc("Create a new NamedClass")?
+        .build()?;
+
+    let destructor = lib.define_destructor(named_class.clone(), "Destroy a NamedClass")?;
+
+    let get_name = lib
+        .define_method("get_name", named_class.clone())?
+        .returns(StringType, "Name of the instance")?
+        .doc("Get the name")?
+        .build()?;
+
+    lib.define_class(&named_class)?
+        .constructor(constructor)?
+        .destructor(destructor)?
+        .method(get_name)?
+        .doc("NamedClass")?
+        .build()?;
+
+    Ok(())
 }
 
 /// Functions that take a struct with strings, one of them in a nested struct, by reference

@@ -9,6 +9,6 @@ public:
 
     static <c_type>* get(const <cpp_type>& value)
     {
-        return reinterpret_cast<<c_type>*>(value.self);
+        return value.self;
     }
 };

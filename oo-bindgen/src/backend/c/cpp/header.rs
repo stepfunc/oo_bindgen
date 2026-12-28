@@ -6,6 +6,7 @@ use crate::backend::*;
 use crate::model::*;
 
 use crate::backend::c::cpp::formatting::*;
+use crate::backend::c::ctype::CType;
 use crate::backend::c::formatting::*;
 
 pub(crate) fn generate_header(lib: &Library, path: &Path) -> FormattingResult<()> {
@@ -54,6 +55,12 @@ pub(crate) fn generate_header(lib: &Library, path: &Path) -> FormattingResult<()
 
         Ok(())
     })?;
+    f.newline()?;
+
+    // declared here, since the C header that defines them isn't included
+    for class in lib.classes() {
+        f.writeln(&format!("struct {};", class.declaration.to_c_type()))?;
+    }
     f.newline()?;
 
     f.writeln(&format!(
@@ -613,18 +620,18 @@ fn print_class_definition(
     handle: &Handle<Class<Validated>>,
 ) -> FormattingResult<()> {
     let class_name = handle.core_cpp_type();
+    let c_type = handle.declaration.to_c_type();
 
     print_commented_cpp_doc(f, &handle.doc)?;
     f.writeln(&format!("class {class_name} {{"))?;
     indented(f, |f| {
         f.writeln(&format!("friend class {};", handle.friend_class()))?;
         f.writeln("// pointer to the underlying C type")?;
-        f.writeln("void* self;")?;
+        f.writeln(&format!("::{c_type}* self;"))?;
         f.writeln("// constructor only accessible internally")?;
-        f.writeln(&format!(
-            "{}(void* self): self(self) {{}}",
-            handle.core_cpp_type()
-        ))?;
+        // not a `void*`: MSVC, by default, converts a string literal to one, and then prefers this
+        // constructor to a public one that takes a string
+        f.writeln(&format!("{class_name}(::{c_type}* self): self(self) {{}}"))?;
         print_deleted_class_functions(f, &class_name)
     })?;
     f.newline()?;

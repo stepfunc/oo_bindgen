@@ -33,6 +33,24 @@ pub unsafe fn string_length(value: &CStr) -> u32 {
     value.to_string_lossy().len() as u32
 }
 
+pub struct NamedClass {
+    name: CString,
+}
+
+pub unsafe fn named_class_create(name: &CStr) -> *mut NamedClass {
+    Box::into_raw(Box::new(NamedClass { name: name.into() }))
+}
+
+pub unsafe fn named_class_destroy(named_class: *mut NamedClass) {
+    if !named_class.is_null() {
+        drop(unsafe { Box::from_raw(named_class) });
+    }
+}
+
+pub unsafe fn named_class_get_name(named_class: *mut NamedClass) -> &'static CStr {
+    &unsafe { named_class.as_ref() }.unwrap().name
+}
+
 pub(crate) fn titled_names_get_title(value: Option<&crate::ffi::TitledNames>) -> &CStr {
     value.unwrap().title()
 }

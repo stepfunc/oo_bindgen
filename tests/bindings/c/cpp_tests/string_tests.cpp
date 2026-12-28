@@ -31,8 +31,18 @@ static void test_french_string()
     assert(strlen(FRENCH_STRING_2) == string_class.get_length(FRENCH_STRING_2));
 }
 
+// By default, MSVC converts a string literal to a pointer that isn't const, so a private constructor
+// that takes a `void*` is a better match than the public one, and this doesn't compile
+static void test_constructor_that_takes_a_string_literal()
+{
+    foo::NamedClass named_class("name");
+
+    assert(named_class.get_name() == "name");
+}
+
 void string_tests()
 {
+    test_constructor_that_takes_a_string_literal();
     test_english_string();
     test_french_string();
 }

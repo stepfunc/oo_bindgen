@@ -1,3 +1,6 @@
+### Unreleased ###
+* :beetle: A C++ class whose constructor takes a single string can be constructed from a string literal with MSVC in its default mode, which chose a private constructor and failed to compile. The generated C++ classes hold a pointer to their own C type instead of a `void*`.
+
 ### 0.9.0 ###
 * :bell: The generated Java library targets Java 17 (`maven.compiler.release` 17) instead of Java 8.
 * :bell: The generated C# library targets .NET 8 (`net8.0`, C# 12) instead of .NET Standard 2.0, so it no longer supports .NET Framework, and the `--target-dotnet-framework` option is gone. A callback with a default is a default interface method, so an implementation overrides only the callbacks it needs.

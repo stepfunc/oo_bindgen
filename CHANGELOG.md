@@ -1,4 +1,4 @@
-### Unreleased ###
+### 0.9.1 ###
 * :beetle: A C++ class whose constructor takes a single string can be constructed from a string literal with MSVC in its default mode, which chose a private constructor and failed to compile. The generated C++ classes hold a pointer to their own C type instead of a `void*`.
 
 ### 0.9.0 ###
